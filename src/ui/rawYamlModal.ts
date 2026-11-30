@@ -38,41 +38,36 @@ export async function openRawYAMLModal(): Promise<void> {
     }
   }
 
-  const overlay = document.createElement('div');
-  overlay.className = 'cs-fleet-modal-overlay';
+  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+    title: 'Редактирование servers.yaml',
+    size: 'lg',
+    height: 'fixed',
+    allowMaximize: true,
+    showFooter: true,
+    footerJustify: 'end'
+  });
 
-  const modal = document.createElement('div');
-  modal.className = 'cs-fleet-modal-content cs-fleet-modal-lg cs-fleet-modal-fixed';
-
+  const modal = modalCtrl.bodyEl;
+  modal.style.padding = '16px';
   modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${ICONS.server}
-        <span style="font-weight:700;font-size:14px;">Редактирование servers.yaml</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-    <div class="cs-fleet-modal-body" style="padding:16px;">
       <textarea id="cs-fleet-yaml-textarea" class="cs-fleet-form-textarea" rows="18" style="font-family:monospace;font-size:12px;background:var(--cs-srv-bg-base);color:var(--cs-srv-text-primary);">${escapeHtml(
         rawContent
       )}</textarea>
-    </div>
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-fleet-yaml-cancel">Отмена</button>
-        <button class="cs-fleet-btn-primary" id="cs-fleet-yaml-save">Сохранить YAML</button>
-      </div>
+  `;
+
+  modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <button class="cs-fleet-btn-secondary" id="cs-fleet-yaml-cancel">Отмена</button>
+      <button class="cs-fleet-btn-primary" id="cs-fleet-yaml-save">Сохранить YAML</button>
     </div>
   `;
 
   function closeModal() {
-    overlay.remove();
+    modalCtrl.close();
   }
-  modal.querySelector('.cs-fleet-modal-close')?.addEventListener('click', closeModal);
-  modal.querySelector('#cs-fleet-yaml-cancel')?.addEventListener('click', closeModal);
+  modalCtrl.footerEl.querySelector('#cs-fleet-yaml-cancel')?.addEventListener('click', closeModal);
 
-  modal.querySelector('#cs-fleet-yaml-save')?.addEventListener('click', async () => {
+  modalCtrl.footerEl.querySelector('#cs-fleet-yaml-save')?.addEventListener('click', async () => {
     const newYaml = (modal.querySelector('#cs-fleet-yaml-textarea') as HTMLTextAreaElement).value;
     try {
       await saveRawYaml(newYaml);
@@ -83,7 +78,4 @@ export async function openRawYAMLModal(): Promise<void> {
       showToast(`Ошибка сохранения YAML: ${err.message}`, 'error');
     }
   });
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
 }

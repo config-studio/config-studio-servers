@@ -18,17 +18,31 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     return;
   }
 
-  const overlay = document.createElement('div');
-  overlay.className = 'cs-fleet-modal-overlay';
+  let useSudoChecked = true;
+  let skipHealthyChecked = true;
+  const uiControllers: Array<{ destroy?: () => void }> = [];
+  const rowCheckMap = new Map<string, any>();
+  const cleanup = () => {
+    while (uiControllers.length > 0) uiControllers.pop()?.destroy?.();
+    rowCheckMap.clear();
+  };
 
-  const modal = document.createElement('div');
-  modal.className = 'cs-fleet-modal-content cs-fleet-modal-lg cs-fleet-modal-fixed';
+  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+    title: 'Массовая установка агента (Fleet Batch Provisioning)',
+    size: 'lg',
+    height: 'fixed',
+    allowMaximize: true,
+    showFooter: true,
+    onClose: cleanup
+  });
+
+  const modal = modalCtrl.bodyEl;
+  modal.style.cssText = 'padding:16px 20px;display:flex;flex-direction:column;gap:14px;';
 
   const selectedMap = new Set<string>();
   if (initialSelectedIds && initialSelectedIds.length > 0) {
     initialSelectedIds.forEach(id => selectedMap.add(id));
   } else {
-    // Default: select nodes without enabled agent
     nonLocalServers.forEach(s => {
       if (!s.connection?.agent?.enabled) {
         selectedMap.add(s.id);
@@ -43,15 +57,6 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   let batchAbortCtrl: AbortController | null = null;
 
   modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span style="color:var(--cs-srv-accent);">${ICONS.agent}</span>
-        <span style="font-weight:700;font-size:14px;">Массовая установка агента (Fleet Batch Provisioning)</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;">
       <!-- Banner -->
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:12px 14px;font-size:12px;color:var(--cs-srv-text-primary);line-height:1.5;">
         <div>
@@ -81,14 +86,8 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:12px;color:var(--cs-srv-text-primary);">
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="cs-batch-sudo" checked />
-            <span>Использовать sudo</span>
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="cs-batch-skip-healthy" checked />
-            <span>Пропускать серверы с уже активным агентом</span>
-          </label>
+          <div id="cs-batch-sudo-host"></div>
+          <div id="cs-batch-skip-healthy-host"></div>
         </div>
       </div>
 
@@ -124,9 +123,9 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         <div id="cs-batch-execution-list" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;padding-right:2px;">
         </div>
       </div>
-    </div>
+  `;
 
-    <div class="cs-fleet-modal-footer">
+  modalCtrl.footerEl.innerHTML = `
       <div id="cs-batch-status-hint" style="font-size:11px;color:var(--cs-srv-text-muted);">
         Выберите целевые серверы и нажмите «Начать установку».
       </div>
@@ -136,8 +135,22 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
           ${ICONS.agent} <span>Начать установку (${selectedMap.size})</span>
         </button>
       </div>
-    </div>
   `;
+
+  uiControllers.push(
+    window.ConfigStudio!.ui!.renderToggle(modal.querySelector('#cs-batch-sudo-host') as HTMLElement, {
+      checked: useSudoChecked,
+      label: 'Использовать sudo',
+      size: 'sm',
+      onChange: (val: boolean) => { useSudoChecked = val; }
+    }),
+    window.ConfigStudio!.ui!.renderCheckbox(modal.querySelector('#cs-batch-skip-healthy-host') as HTMLElement, {
+      checked: skipHealthyChecked,
+      label: 'Пропускать серверы с уже активным агентом',
+      size: 'sm',
+      onChange: (val: boolean) => { skipHealthyChecked = val; }
+    })
+  );
 
   // Dropdown for service type
   const serviceTypeContainer = modal.querySelector('#cs-batch-service-type-container') as HTMLElement;
@@ -149,32 +162,21 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     { value: 'none', label: 'Без службы (nohup процесс)', subtitle: 'Временный запуск', badge: 'NOHUP', badgeColor: 'amber' }
   ];
 
-  if (window.ConfigStudio?.ui?.renderDropdown) {
-    serviceTypeDropdown = window.ConfigStudio.ui.renderDropdown(serviceTypeContainer, {
-      options: svcOptions,
-      value: 'auto',
-      placeholder: 'Тип службы...'
-    });
-  } else {
-    serviceTypeContainer.innerHTML = `
-      <select id="cs-batch-service-type" class="cs-fleet-form-select">
-        <option value="auto">Автоопределение (systemd / OpenRC)</option>
-        <option value="systemd">systemd (/etc/systemd/system)</option>
-        <option value="openrc">OpenRC (/etc/init.d)</option>
-        <option value="none">Без службы (nohup)</option>
-      </select>
-    `;
-  }
+  serviceTypeDropdown = window.ConfigStudio!.ui!.renderDropdown(serviceTypeContainer, {
+    options: svcOptions,
+    value: 'auto',
+    placeholder: 'Тип службы...'
+  });
 
   const targetListEl = modal.querySelector('#cs-batch-target-list') as HTMLElement;
   const selectedCountEl = modal.querySelector('#cs-batch-selected-count') as HTMLElement;
-  const runBtn = modal.querySelector('#cs-batch-run-btn') as HTMLButtonElement;
-  const closeBtn = modal.querySelector('#cs-batch-close-btn') as HTMLButtonElement;
+  const runBtn = modalCtrl.footerEl.querySelector('#cs-batch-run-btn') as HTMLButtonElement;
+  const closeBtn = modalCtrl.footerEl.querySelector('#cs-batch-close-btn') as HTMLButtonElement;
   const progressSection = modal.querySelector('#cs-batch-progress-section') as HTMLElement;
   const progressBar = modal.querySelector('#cs-batch-progress-bar') as HTMLElement;
   const progressStats = modal.querySelector('#cs-batch-progress-stats') as HTMLElement;
   const executionListEl = modal.querySelector('#cs-batch-execution-list') as HTMLElement;
-  const statusHint = modal.querySelector('#cs-batch-status-hint') as HTMLElement;
+  const statusHint = modalCtrl.footerEl.querySelector('#cs-batch-status-hint') as HTMLElement;
 
   function updateSelectionView() {
     selectedCountEl.textContent = String(selectedMap.size);
@@ -183,15 +185,15 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
 
     modal.querySelectorAll('.cs-batch-host-item').forEach(row => {
       const id = row.getAttribute('data-id');
-      const chk = row.querySelector('input[type="checkbox"]') as HTMLInputElement;
       const isSel = id ? selectedMap.has(id) : false;
-      if (chk) chk.checked = isSel;
+      if (id) rowCheckMap.get(id)?.setChecked(isSel);
       row.classList.toggle('selected', isSel);
     });
   }
 
   function renderTargetList() {
     targetListEl.innerHTML = '';
+    rowCheckMap.clear();
     nonLocalServers.forEach(s => {
       const hasAgent = Boolean(s.connection?.agent?.enabled);
       const hostInfo = s.connection?.ssh?.host
@@ -204,7 +206,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       row.setAttribute('data-id', s.id);
       row.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-          <input type="checkbox" ${isSel ? 'checked' : ''} style="cursor:pointer;" />
+          <div class="cs-batch-host-chk-host"></div>
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;">
               <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">${escapeHtml(s.name || s.id)}</span>
@@ -222,18 +224,27 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         </div>
       `;
 
+      const chkCtrl = window.ConfigStudio!.ui!.renderCheckbox(row.querySelector('.cs-batch-host-chk-host') as HTMLElement, {
+        size: 'sm',
+        checked: isSel,
+        onChange: (checked: boolean) => {
+          if (isRunning) {
+            chkCtrl.setChecked(selectedMap.has(s.id));
+            return;
+          }
+          if (checked) selectedMap.add(s.id);
+          else selectedMap.delete(s.id);
+          updateSelectionView();
+        }
+      });
+      rowCheckMap.set(s.id, chkCtrl);
+      uiControllers.push(chkCtrl);
+
       row.addEventListener('click', e => {
         if (isRunning) return;
-        if ((e.target as HTMLElement).tagName !== 'INPUT') {
-          const chk = row.querySelector('input[type="checkbox"]') as HTMLInputElement;
-          if (chk) chk.checked = !chk.checked;
-        }
-        const chk = row.querySelector('input[type="checkbox"]') as HTMLInputElement;
-        if (chk?.checked) {
-          selectedMap.add(s.id);
-        } else {
-          selectedMap.delete(s.id);
-        }
+        if ((e.target as HTMLElement).closest('.cs-batch-host-chk-host')) return;
+        if (selectedMap.has(s.id)) selectedMap.delete(s.id);
+        else selectedMap.add(s.id);
         updateSelectionView();
       });
 
@@ -274,10 +285,9 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     try {
       serviceTypeDropdown?.destroy();
     } catch (_) {}
-    overlay.remove();
+    modalCtrl.close();
   }
 
-  modal.querySelector('.cs-fleet-modal-close')?.addEventListener('click', closeModal);
   closeBtn?.addEventListener('click', closeModal);
 
   modal.querySelector('#cs-batch-switch-to-links')?.addEventListener('click', (e) => {
@@ -373,10 +383,9 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     const targetIds = Array.from(selectedMap);
     const customPort = parseInt((modal.querySelector('#cs-batch-port') as HTMLInputElement).value, 10) || 8085;
     const concurrency = parseInt((modal.querySelector('#cs-batch-concurrency') as HTMLInputElement).value, 10) || 4;
-    const useSudo = (modal.querySelector('#cs-batch-sudo') as HTMLInputElement).checked;
-    const skipHealthy = (modal.querySelector('#cs-batch-skip-healthy') as HTMLInputElement).checked;
-    const svcSelect = modal.querySelector('#cs-batch-service-type') as HTMLSelectElement;
-    const serviceType = serviceTypeDropdown?.getValue ? serviceTypeDropdown.getValue() : svcSelect ? svcSelect.value : 'auto';
+    const useSudo = useSudoChecked;
+    const skipHealthy = skipHealthyChecked;
+    const serviceType = (serviceTypeDropdown?.getValue?.() as string) || 'auto';
 
     targetIds.forEach(id => {
       const srv = servers.find(s => s.id === id);
@@ -558,7 +567,4 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       }
     })();
   });
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
 }

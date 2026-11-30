@@ -13,13 +13,6 @@ import { apiFetch } from '../api';
 export async function openSendToFleetModal(filename: string, fileContent: string): Promise<void> {
   const servers = store.getServers();
 
-  const overlay = document.createElement('div');
-  overlay.className = 'cs-fleet-modal-overlay';
-
-  const modal = document.createElement('div');
-  modal.className = 'cs-fleet-modal-content cs-fleet-modal-md';
-
-  // Build target server options (Localhost + All servers in fleet)
   const targetOptions: DropdownOption[] = servers.map(s => {
     const isLocal = s.id === 'localhost';
     const hasAgent = Boolean(s.connection?.agent?.enabled);
@@ -53,16 +46,19 @@ export async function openSendToFleetModal(filename: string, fileContent: string
   let selectedTargetId = targetOptions[0]?.value || 'localhost';
   let targetDropdownCtrl: DropdownController | null = null;
 
-  modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${ICONS.send}
-        <span style="font-weight:700;font-size:14px;">Отправить файл на узел флота</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
+  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+    title: 'Отправить файл на узел флота',
+    size: 'md',
+    showFooter: true,
+    footerJustify: 'end',
+    onClose: () => {
+      try { targetDropdownCtrl?.destroy(); } catch (_) {}
+    }
+  });
 
-    <div class="cs-fleet-modal-body" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
+  const modal = modalCtrl.bodyEl;
+  modal.style.cssText = 'padding:20px;display:flex;flex-direction:column;gap:14px;';
+  modal.innerHTML = `
       <div class="cs-fleet-form-group">
         <label class="cs-fleet-form-label">Файл для отправки</label>
         <input type="text" class="cs-fleet-form-input" value="${escapeHtml(filename)}" readonly style="opacity:0.75;cursor:not-allowed;" />
@@ -91,29 +87,20 @@ export async function openSendToFleetModal(filename: string, fileContent: string
         <label class="cs-fleet-form-label">Имя файла на целевом узле</label>
         <input type="text" class="cs-fleet-form-input" id="fleet-send-dest-filename" value="${escapeHtml(filename)}" />
       </div>
-    </div>
+  `;
 
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="fleet-send-cancel">Отмена</button>
-        <button class="cs-fleet-btn-primary" id="fleet-send-submit">${ICONS.send} <span>Отправить</span></button>
-      </div>
+  modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <button class="cs-fleet-btn-secondary" id="fleet-send-cancel">Отмена</button>
+      <button class="cs-fleet-btn-primary" id="fleet-send-submit">${ICONS.send} <span>Отправить</span></button>
     </div>
   `;
 
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-
   const closeModal = () => {
-    try {
-      targetDropdownCtrl?.destroy();
-    } catch (_) {}
-    overlay.remove();
+    modalCtrl.close();
   };
 
-  modal.querySelector('.cs-fleet-modal-close')?.addEventListener('click', closeModal);
-  modal.querySelector('#fleet-send-cancel')?.addEventListener('click', closeModal);
+  modalCtrl.footerEl.querySelector('#fleet-send-cancel')?.addEventListener('click', closeModal);
 
   const targetContainer = modal.querySelector('#fleet-send-target-container') as HTMLElement;
   const destDirLabel = modal.querySelector('#fleet-send-dest-dir-label') as HTMLElement;
@@ -123,7 +110,7 @@ export async function openSendToFleetModal(filename: string, fileContent: string
   const pickerContainer = modal.querySelector('#fleet-send-folder-picker') as HTMLElement;
   const pickerCrumbs = modal.querySelector('#fleet-send-picker-crumbs') as HTMLElement;
   const pickerItems = modal.querySelector('#fleet-send-picker-items') as HTMLElement;
-  const submitBtn = modal.querySelector('#fleet-send-submit') as HTMLButtonElement;
+  const submitBtn = modalCtrl.footerEl.querySelector('#fleet-send-submit') as HTMLButtonElement;
 
   function updateTargetDirState(srvId: string) {
     selectedTargetId = srvId;
@@ -142,8 +129,8 @@ export async function openSendToFleetModal(filename: string, fileContent: string
     }
   }
 
-  if (window.ConfigStudio?.ui?.renderDropdown && targetContainer) {
-    targetDropdownCtrl = window.ConfigStudio.ui.renderDropdown(targetContainer, {
+  if (targetContainer) {
+    targetDropdownCtrl = window.ConfigStudio!.ui!.renderDropdown(targetContainer, {
       options: targetOptions,
       value: selectedTargetId,
       placeholder: 'Выберите целевой узел...',
@@ -151,21 +138,6 @@ export async function openSendToFleetModal(filename: string, fileContent: string
       searchPlaceholder: 'Поиск узла...',
       onChange: (val: string) => updateTargetDirState(val)
     });
-  } else {
-    targetContainer.innerHTML = `
-      <select class="cs-fleet-form-select" id="fleet-send-target-select">
-        ${targetOptions
-          .map(
-            t =>
-              `<option value="${escapeHtml(t.value)}" ${t.value === selectedTargetId ? 'selected' : ''}>${escapeHtml(
-                t.label
-              )} (${escapeHtml(t.subtitle)})</option>`
-          )
-          .join('')}
-      </select>
-    `;
-    const sel = targetContainer.querySelector('select') as HTMLSelectElement;
-    sel?.addEventListener('change', e => updateTargetDirState((e.target as HTMLSelectElement).value));
   }
 
   // Interactive Folder Picker

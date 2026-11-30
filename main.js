@@ -728,23 +728,26 @@ var ConfigStudioServersPlugin = (() => {
     const existingServers = store.getServers();
     const existingGroups = Array.from(new Set(existingServers.map((s) => s.group).filter(Boolean)));
     const existingIds = new Set(existingServers.map((s) => s.id));
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-lg cs-fleet-modal-fixed";
+    let conflictModeVal = "update";
+    const controllers = [];
+    const rowCheckCtrls = [];
+    const cleanup = () => {
+      while (controllers.length > 0) controllers.pop()?.destroy?.();
+    };
     let parsedItems = [];
     let isImporting = false;
     let isPinging = false;
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: "\u041F\u0430\u043A\u0435\u0442\u043D\u044B\u0439 \u0438\u043C\u043F\u043E\u0440\u0442 \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u043F\u043E \u0441\u0441\u044B\u043B\u043A\u0430\u043C (Batch Link Import)",
+      size: "lg",
+      height: "fixed",
+      allowMaximize: true,
+      showFooter: true,
+      onClose: cleanup
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.cssText = "padding:16px 20px;display:flex;flex-direction:column;gap:14px;";
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span style="color:var(--cs-srv-accent);">${ICONS.link}</span>
-        <span style="font-weight:700;font-size:14px;">\u041F\u0430\u043A\u0435\u0442\u043D\u044B\u0439 \u0438\u043C\u043F\u043E\u0440\u0442 \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u043F\u043E \u0441\u0441\u044B\u043B\u043A\u0430\u043C (Batch Link Import)</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;">
       <!-- Banner -->
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:12px 14px;font-size:12px;color:var(--cs-srv-text-primary);line-height:1.5;">
         \u0412\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0441\u0441\u044B\u043B\u043E\u043A \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F <code>cs-agent://...</code> (\u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043D\u044B\u0445 \u043F\u043E\u0441\u043B\u0435 \u0440\u0430\u0437\u0432\u0435\u0440\u0442\u044B\u0432\u0430\u043D\u0438\u044F \u0441\u043A\u0440\u0438\u043F\u0442\u043E\u043C, Ansible \u0438\u043B\u0438 \u0438\u0437 \u043A\u043E\u043D\u0441\u043E\u043B\u0438 \u0430\u0433\u0435\u043D\u0442\u043E\u0432).
@@ -801,10 +804,7 @@ var ConfigStudioServersPlugin = (() => {
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">\u041F\u0440\u0438 \u0441\u043E\u0432\u043F\u0430\u0434\u0435\u043D\u0438\u0438 ID \u0432 \u0438\u043D\u0432\u0435\u043D\u0442\u0430\u0440\u0435</label>
-            <select id="cs-batch-conflict-mode" class="cs-fleet-form-input">
-              <option value="update" selected>\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0439 \u0443\u0437\u0435\u043B</option>
-              <option value="unique">\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0443\u043D\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439 ID (-2, -3)</option>
-            </select>
+            <div id="cs-batch-conflict-mode-host"></div>
           </div>
         </div>
       </div>
@@ -853,9 +853,8 @@ var ConfigStudioServersPlugin = (() => {
         </div>
         <div id="cs-batch-log-console" style="max-height:120px;overflow-y:auto;background:#0d1117;color:#c9d1d9;font-family:monospace;font-size:11px;padding:8px 10px;border-radius:6px;line-height:1.4;display:flex;flex-direction:column;gap:2px;"></div>
       </div>
-    </div>
-
-    <div class="cs-fleet-modal-footer">
+  `;
+    modalCtrl.footerEl.innerHTML = `
       <div style="font-size:11px;color:var(--cs-srv-text-muted);" id="cs-batch-footer-info">
         \u0413\u043E\u0442\u043E\u0432\u043E \u043A \u0438\u043C\u043F\u043E\u0440\u0442\u0443: 0 \u0443\u0437\u043B\u043E\u0432
       </div>
@@ -865,29 +864,38 @@ var ConfigStudioServersPlugin = (() => {
           ${ICONS.check} <span>\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432 \u0444\u043B\u043E\u0442</span>
         </button>
       </div>
-    </div>
   `;
-    document.body.appendChild(overlay);
-    overlay.appendChild(modal);
     const closeModal = () => {
       if (isImporting) {
         if (!confirm("\u0418\u043C\u043F\u043E\u0440\u0442 \u0443\u0437\u043B\u043E\u0432 \u043D\u0430\u0445\u043E\u0434\u0438\u0442\u0441\u044F \u0432 \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F. \u041F\u0440\u0435\u0440\u0432\u0430\u0442\u044C \u0437\u0430\u043A\u0440\u044B\u0442\u0438\u0435?")) return;
       }
-      overlay.remove();
+      modalCtrl.close();
     };
-    modal.querySelector(".cs-fleet-modal-close")?.addEventListener("click", closeModal);
-    modal.querySelector(".cs-fleet-modal-cancel")?.addEventListener("click", closeModal);
+    modalCtrl.footerEl.querySelector(".cs-fleet-modal-cancel")?.addEventListener("click", closeModal);
     const textarea = modal.querySelector("#cs-batch-links-textarea");
     const summaryEl = modal.querySelector("#cs-batch-parse-summary");
     const badgeEl = modal.querySelector("#cs-batch-count-badge");
     const previewSection = modal.querySelector("#cs-batch-preview-section");
     const previewTbody = modal.querySelector("#cs-batch-preview-tbody");
     const selectedStatEl = modal.querySelector("#cs-batch-selected-stat");
-    const footerInfoEl = modal.querySelector("#cs-batch-footer-info");
-    const submitBtn = modal.querySelector("#cs-batch-import-submit-btn");
+    const footerInfoEl = modalCtrl.footerEl.querySelector("#cs-batch-footer-info");
+    const submitBtn = modalCtrl.footerEl.querySelector("#cs-batch-import-submit-btn");
     const groupInput = modal.querySelector("#cs-batch-group");
     const tagsInput = modal.querySelector("#cs-batch-tags");
-    const conflictSelect = modal.querySelector("#cs-batch-conflict-mode");
+    controllers.push(
+      window.ConfigStudio.ui.renderDropdown(modal.querySelector("#cs-batch-conflict-mode-host"), {
+        size: "sm",
+        value: conflictModeVal,
+        options: [
+          { value: "update", label: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0439 \u0443\u0437\u0435\u043B" },
+          { value: "unique", label: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0443\u043D\u0438\u043A\u0430\u043B\u044C\u043D\u044B\u0439 ID (-2, -3)" }
+        ],
+        onChange: (val) => {
+          conflictModeVal = val || "update";
+          updateParsedView();
+        }
+      })
+    );
     const progressSection = modal.querySelector("#cs-batch-progress-section");
     const progressBar = modal.querySelector("#cs-batch-progress-bar");
     const progressPercent = modal.querySelector("#cs-batch-progress-percent");
@@ -913,7 +921,7 @@ var ConfigStudioServersPlugin = (() => {
         return;
       }
       const parseResult = parseMultipleAgentConnectionLinks(rawText);
-      const conflictMode = conflictSelect.value;
+      const conflictMode = conflictModeVal;
       parsedItems = parseResult.items.map((item) => {
         let finalId = item.nodeId;
         if (conflictMode === "unique" && existingIds.has(finalId)) {
@@ -951,6 +959,10 @@ var ConfigStudioServersPlugin = (() => {
       updateSubmitState();
     }
     function renderTable() {
+      while (rowCheckCtrls.length > 0) {
+        const c = rowCheckCtrls.pop();
+        c?.destroy?.();
+      }
       previewTbody.innerHTML = "";
       parsedItems.forEach((item, idx) => {
         const isExisting = existingIds.has(item.nodeId);
@@ -960,7 +972,7 @@ var ConfigStudioServersPlugin = (() => {
         const conflictBadge = isExisting ? `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#f59e0b22;color:#f59e0b;font-weight:600;margin-left:4px;">\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435</span>` : `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#10b98122;color:#10b981;font-weight:600;margin-left:4px;">\u043D\u043E\u0432\u044B\u0439</span>`;
         row.innerHTML = `
         <td style="padding:6px 8px;text-align:center;">
-          <input type="checkbox" class="cs-batch-item-check" data-idx="${idx}" ${item.selected ? "checked" : ""} />
+          <div class="cs-batch-item-check-host" style="display:inline-flex;justify-content:center;"></div>
         </td>
         <td style="padding:6px 8px;font-weight:600;color:var(--cs-srv-text-primary);">
           <input type="text" class="cs-fleet-form-input cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" style="padding:2px 4px;font-size:11px;width:110px;" />
@@ -984,11 +996,17 @@ var ConfigStudioServersPlugin = (() => {
           ${escapeHtml(item.pingStatus || "\u041D\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E")}
         </td>
       `;
-        const chk = row.querySelector(".cs-batch-item-check");
-        chk.addEventListener("change", () => {
-          parsedItems[idx].selected = chk.checked;
-          updateSubmitState();
+        const chkHost = row.querySelector(".cs-batch-item-check-host");
+        const chkCtrl = window.ConfigStudio.ui.renderCheckbox(chkHost, {
+          size: "sm",
+          checked: item.selected,
+          onChange: (checked) => {
+            parsedItems[idx].selected = checked;
+            updateSubmitState();
+          }
         });
+        rowCheckCtrls.push(chkCtrl);
+        controllers.push(chkCtrl);
         const nameInput = row.querySelector(".cs-batch-item-name");
         nameInput.addEventListener("input", () => {
           parsedItems[idx].nodeName = nameInput.value.trim() || parsedItems[idx].nodeId;
@@ -1069,9 +1087,6 @@ var ConfigStudioServersPlugin = (() => {
       updateSubmitState();
     });
     textarea.addEventListener("input", () => {
-      updateParsedView();
-    });
-    conflictSelect.addEventListener("change", () => {
       updateParsedView();
     });
     modal.querySelector("#cs-batch-links-paste-btn")?.addEventListener("click", async () => {
@@ -1160,7 +1175,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       }
       addLog(`\u041F\u0430\u043A\u0435\u0442\u043D\u044B\u0439 \u0438\u043C\u043F\u043E\u0440\u0442 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D: \u0443\u0441\u043F\u0435\u0448\u043D\u043E: ${successCount}, \u043E\u0448\u0438\u0431\u043E\u043A: ${failCount}`, successCount > 0 ? "#10b981" : "#ef4444");
       try {
-        await fleet.loadServers();
+        await (typeof fleet.loadServers === "function" ? fleet.loadServers() : fleet.loadAndSyncServers());
       } catch (_) {
       }
       showToast(`\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043E ${successCount} \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u0432 \u0444\u043B\u043E\u0442!`, successCount > 0 ? "success" : "error");
@@ -1258,22 +1273,25 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         console.warn("[openManualAgentModal] Failed to load existing secret:", err);
       }
     }
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-lg";
+    let isHttpsChecked = Boolean(initialHttps);
+    let httpsToggleCtrl = null;
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: isNew ? "\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Agent" : `\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Agent \u2014 ${srv.name || srv.id}`,
+      size: "lg",
+      height: "auto",
+      allowMaximize: true,
+      showFooter: true,
+      footerJustify: "end",
+      onClose: () => {
+        try {
+          httpsToggleCtrl?.destroy();
+        } catch (_) {
+        }
+      }
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.cssText = "padding:16px 20px;display:flex;flex-direction:column;gap:14px;";
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span>${ICONS.agent}</span>
-        <span style="font-weight:700;font-size:14px;">
-          ${isNew ? "\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Agent" : `\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Agent \u2014 ${escapeHtml(srv.name || srv.id)}`}
-        </span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;display:flex;flex-direction:column;gap:14px;">
       <!-- Quick Import / Export Card (VLESS / Hysteria style URL) -->
       <div style="background:linear-gradient(135deg, rgba(56,189,248,0.08), rgba(99,102,241,0.08));border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:12px 14px;">
         <div style="font-size:12px;font-weight:600;margin-bottom:8px;color:var(--cs-srv-text-primary);display:flex;align-items:center;justify-content:space-between;">
@@ -1340,10 +1358,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">\u041F\u0440\u043E\u0442\u043E\u043A\u043E\u043B</label>
-            <div class="cs-fleet-checkbox-row" style="margin-top:6px;margin-bottom:0;">
-              <input type="checkbox" id="cs-manual-https" ${initialHttps ? "checked" : ""} />
-              <label for="cs-manual-https" style="font-size:11.5px;cursor:pointer;">HTTPS (TLS)</label>
-            </div>
+            <div id="cs-manual-https-host" style="margin-top:6px;"></div>
           </div>
         </div>
 
@@ -1413,23 +1428,19 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           <span>\u26A1 \u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435</span>
         </button>
       </div>
-    </div>
-
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
+  `;
+    modalCtrl.footerEl.innerHTML = `
+      <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
         <button class="cs-fleet-btn-secondary" id="cs-manual-cancel-btn">\u041E\u0442\u043C\u0435\u043D\u0430</button>
         <button class="cs-fleet-btn-primary" id="cs-manual-save-btn" style="display:inline-flex;align-items:center;gap:6px;">
           <span>\u{1F4BE} \u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0438 \u043F\u0440\u0438\u0432\u044F\u0437\u0430\u0442\u044C \u043A Vault</span>
         </button>
       </div>
-    </div>
   `;
     function closeModal() {
-      overlay.remove();
+      modalCtrl.close();
     }
-    modal.querySelector(".cs-fleet-modal-close")?.addEventListener("click", closeModal);
-    modal.querySelector("#cs-manual-cancel-btn")?.addEventListener("click", closeModal);
+    modalCtrl.footerEl.querySelector("#cs-manual-cancel-btn")?.addEventListener("click", closeModal);
     modal.querySelector("#cs-manual-switch-to-batch-btn")?.addEventListener("click", () => {
       closeModal();
       openBatchImportLinksModal();
@@ -1442,7 +1453,15 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     const nodeNameInput = modal.querySelector("#cs-manual-node-name");
     const hostInput = modal.querySelector("#cs-manual-host");
     const portInput = modal.querySelector("#cs-manual-port");
-    const httpsCheckbox = modal.querySelector("#cs-manual-https");
+    httpsToggleCtrl = window.ConfigStudio.ui.renderToggle(modal.querySelector("#cs-manual-https-host"), {
+      checked: isHttpsChecked,
+      label: "HTTPS (TLS)",
+      size: "sm",
+      onChange: (checked) => {
+        isHttpsChecked = checked;
+        updateLivePreviews();
+      }
+    });
     const rootsInput = modal.querySelector("#cs-manual-roots");
     const urlHintEl = modal.querySelector("#cs-manual-url-hint");
     const keyIdInput = modal.querySelector("#cs-manual-key-id");
@@ -1455,9 +1474,9 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     const genSecretBtn = modal.querySelector("#cs-manual-gen-secret-btn");
     const testBtn = modal.querySelector("#cs-manual-test-btn");
     const testStatusEl = modal.querySelector("#cs-manual-test-status");
-    const saveBtn = modal.querySelector("#cs-manual-save-btn");
+    const saveBtn = modalCtrl.footerEl.querySelector("#cs-manual-save-btn");
     function updateLivePreviews() {
-      const isHttps = httpsCheckbox.checked;
+      const isHttps = isHttpsChecked;
       const proto = isHttps ? "https" : "http";
       const host = hostInput.value.trim() || "127.0.0.1";
       const port = portInput.value.trim() || "8085";
@@ -1486,7 +1505,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         const parsed = parseAgentConnectionLink(raw);
         hostInput.value = parsed.host;
         portInput.value = String(parsed.port);
-        httpsCheckbox.checked = parsed.tls;
+        isHttpsChecked = Boolean(parsed.tls);
+        httpsToggleCtrl?.setChecked(isHttpsChecked);
         keyIdInput.value = parsed.keyId;
         totpSecretInput.value = parsed.secret;
         if (parsed.roots && parsed.roots.length > 0) {
@@ -1521,7 +1541,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     copyLinkBtn.addEventListener("click", async () => {
       const host = hostInput.value.trim() || "127.0.0.1";
       const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
-      const isHttps = httpsCheckbox.checked;
+      const isHttps = isHttpsChecked;
       const keyId = keyIdInput.value.trim() || generateRandomKeyId("cs_key");
       const secret = cleanBase32(totpSecretInput.value) || "JBSWY3DPEHPK3PXP";
       const rawRoots = rootsInput.value.split(",").map((r) => r.trim()).filter(Boolean);
@@ -1556,7 +1576,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     });
     hostInput.addEventListener("input", updateLivePreviews);
     portInput.addEventListener("input", updateLivePreviews);
-    httpsCheckbox.addEventListener("change", updateLivePreviews);
     rootsInput.addEventListener("input", updateLivePreviews);
     nodeIdInput?.addEventListener("input", updateLivePreviews);
     totpSecretInput.addEventListener("input", updateLivePreviews);
@@ -1583,7 +1602,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     testBtn.addEventListener("click", async () => {
       const host = hostInput.value.trim();
       const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
-      const isHttps = httpsCheckbox.checked;
+      const isHttps = isHttpsChecked;
       const keyId = keyIdInput.value.trim();
       const secret = cleanBase32(totpSecretInput.value);
       if (!host) {
@@ -1663,7 +1682,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         return;
       }
       const vaultSecretId = vaultIdInput.value.trim() || `agent:${sanitizedId}`;
-      const isHttps = httpsCheckbox.checked;
+      const isHttps = isHttpsChecked;
       const agentUrl = `${isHttps ? "https" : "http"}://${host}:${port}`;
       const roots = rootsInput.value.split(",").map((r) => r.trim()).filter(Boolean);
       saveBtn.disabled = true;
@@ -1710,8 +1729,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         saveBtn.innerHTML = `<span>\u{1F4BE} \u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0438 \u043F\u0440\u0438\u0432\u044F\u0437\u0430\u0442\u044C \u043A Vault</span>`;
       }
     });
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
   }
 
   // src/fleet.ts
@@ -1879,20 +1896,30 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
 
   // src/ui/agentInstallModal.ts
   function openInstallAgentDialog(srv, isUpgrade = false) {
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-lg";
+    let useSudoChecked = true;
+    let sudoToggleCtrl = null;
+    let serviceTypeDropdown = null;
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: isUpgrade ? `1-Click \u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 Remote Agent \u043D\u0430 ${srv.name}` : `1-Click \u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 Remote Agent \u043D\u0430 ${srv.name}`,
+      size: "lg",
+      height: "auto",
+      allowMaximize: true,
+      showFooter: true,
+      footerJustify: "end",
+      onClose: () => {
+        try {
+          serviceTypeDropdown?.destroy();
+        } catch (_) {
+        }
+        try {
+          sudoToggleCtrl?.destroy();
+        } catch (_) {
+        }
+      }
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.padding = "16px 20px";
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span>${ICONS.agent}</span>
-        <span style="font-weight:700;font-size:14px;">${isUpgrade ? `1-Click \u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 Remote Agent \u043D\u0430 ${escapeHtml(srv.name)}` : `1-Click \u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 Remote Agent \u043D\u0430 ${escapeHtml(srv.name)}`}</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;">
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:14px;margin-bottom:14px;font-size:12px;color:var(--cs-srv-text-primary);">
         ${isUpgrade ? `
           <div><b>\u0420\u0435\u0436\u0438\u043C:</b> <span style="font-family:monospace;color:var(--cs-srv-accent);">\u0410\u0442\u043E\u043C\u0430\u0440\u043D\u043E\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0430 (Upgrade)</span></div>
@@ -1918,10 +1945,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         </div>
       </div>
 
-      <div class="cs-fleet-checkbox-row" style="margin-bottom:10px;">
-        <input type="checkbox" id="cs-install-sudo" checked />
-        <label for="cs-install-sudo">\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C sudo \u0434\u043B\u044F \u043F\u0440\u0438\u0432\u0438\u043B\u0435\u0433\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0445 \u043A\u043E\u043C\u0430\u043D\u0434</label>
-      </div>
+      <div id="cs-install-sudo-host" style="margin-bottom:10px;"></div>
 
       <div style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);border:1px solid var(--cs-srv-border);border-radius:8px;padding:8px 12px;font-size:11.5px;">
         <span style="color:var(--cs-srv-text-muted);">\u0410\u0433\u0435\u043D\u0442 \u0443\u0436\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D \u0438\u043B\u0438 \u043D\u0435\u0442 \u043F\u0440\u044F\u043C\u043E\u0433\u043E SSH-\u0434\u043E\u0441\u0442\u0443\u043F\u0430?</span>
@@ -1934,20 +1958,24 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       <div id="cs-install-terminal" style="background:var(--cs-srv-bg-base);border:1px solid var(--cs-srv-border);border-radius:8px;padding:12px;font-family:monospace;font-size:11px;min-height:160px;max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;color:var(--cs-srv-accent);">
         <div style="color:var(--cs-srv-text-muted);">${isUpgrade ? "[\u0413\u043E\u0442\u043E\u0432 \u043A \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044E] \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442\xBB..." : "[\u0413\u043E\u0442\u043E\u0432 \u043A \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0435] \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443\xBB..."}</div>
       </div>
-    </div>
-
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-install-cancel-btn">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button>
-        <button class="cs-fleet-btn-primary" id="cs-install-run-btn" style="display:inline-flex;align-items:center;gap:6px;">
-          ${ICONS.agent} <span>${isUpgrade ? "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442" : "\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443"}</span>
-        </button>
-      </div>
+  `;
+    modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <button class="cs-fleet-btn-secondary" id="cs-install-cancel-btn">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button>
+      <button class="cs-fleet-btn-primary" id="cs-install-run-btn" style="display:inline-flex;align-items:center;gap:6px;">
+        ${ICONS.agent} <span>${isUpgrade ? "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442" : "\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443"}</span>
+      </button>
     </div>
   `;
+    sudoToggleCtrl = window.ConfigStudio.ui.renderToggle(modal.querySelector("#cs-install-sudo-host"), {
+      checked: useSudoChecked,
+      label: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C sudo \u0434\u043B\u044F \u043F\u0440\u0438\u0432\u0438\u043B\u0435\u0433\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0445 \u043A\u043E\u043C\u0430\u043D\u0434",
+      size: "sm",
+      onChange: (val) => {
+        useSudoChecked = val;
+      }
+    });
     const serviceTypeContainer = modal.querySelector("#cs-install-service-type-container");
-    let serviceTypeDropdown = null;
     if (serviceTypeContainer) {
       const svcOptions = [
         { value: "auto", label: "\u0410\u0432\u0442\u043E\u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0435\u043D\u0438\u0435 (systemd / OpenRC)", subtitle: "\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u0432\u044B\u0431\u043E\u0440", badge: "AUTO", badgeColor: "blue" },
@@ -1955,45 +1983,27 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         { value: "openrc", label: "OpenRC (/etc/init.d)", subtitle: "Alpine Linux, Gentoo", badge: "ALPINE", badgeColor: "green" },
         { value: "none", label: "\u0411\u0435\u0437 \u0441\u043B\u0443\u0436\u0431\u044B (nohup \u0444\u043E\u043D\u043E\u0432\u044B\u0439 \u043F\u0440\u043E\u0446\u0435\u0441\u0441)", subtitle: "\u0412\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0439 \u0437\u0430\u043F\u0443\u0441\u043A \u0431\u0435\u0437 \u0430\u0432\u0442\u043E\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438", badge: "NOHUP", badgeColor: "amber" }
       ];
-      if (window.ConfigStudio?.ui?.renderDropdown) {
-        serviceTypeDropdown = window.ConfigStudio.ui.renderDropdown(serviceTypeContainer, {
-          options: svcOptions,
-          value: "auto",
-          placeholder: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0442\u0438\u043F \u0441\u043B\u0443\u0436\u0431\u044B..."
-        });
-      } else {
-        serviceTypeContainer.innerHTML = `
-        <select id="cs-install-service-type" class="cs-fleet-form-select">
-          <option value="auto">\u0410\u0432\u0442\u043E\u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0435\u043D\u0438\u0435 (systemd / OpenRC)</option>
-          <option value="systemd">systemd (/etc/systemd/system)</option>
-          <option value="openrc">OpenRC (/etc/init.d)</option>
-          <option value="none">\u0411\u0435\u0437 \u0441\u043B\u0443\u0436\u0431\u044B (nohup)</option>
-        </select>
-      `;
-      }
+      serviceTypeDropdown = window.ConfigStudio.ui.renderDropdown(serviceTypeContainer, {
+        options: svcOptions,
+        value: "auto",
+        placeholder: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0442\u0438\u043F \u0441\u043B\u0443\u0436\u0431\u044B..."
+      });
     }
     function closeModal() {
-      try {
-        serviceTypeDropdown?.destroy();
-      } catch (_) {
-      }
-      overlay.remove();
+      modalCtrl.close();
     }
-    modal.querySelector(".cs-fleet-modal-close")?.addEventListener("click", closeModal);
-    modal.querySelector("#cs-install-cancel-btn")?.addEventListener("click", closeModal);
+    modalCtrl.footerEl.querySelector("#cs-install-cancel-btn")?.addEventListener("click", closeModal);
     modal.querySelector("#cs-install-manual-btn")?.addEventListener("click", () => {
       closeModal();
       openManualAgentModal(srv);
     });
-    const runBtn = modal.querySelector("#cs-install-run-btn");
+    const runBtn = modalCtrl.footerEl.querySelector("#cs-install-run-btn");
     const termEl = modal.querySelector("#cs-install-terminal");
     const portInput = modal.querySelector("#cs-install-port");
-    const sudoInput = modal.querySelector("#cs-install-sudo");
-    const svcSelect = modal.querySelector("#cs-install-service-type");
     runBtn?.addEventListener("click", async () => {
       const customPort = parseInt(portInput.value, 10) || 8085;
-      const useSudo = sudoInput ? sudoInput.checked : true;
-      const serviceType = serviceTypeDropdown?.getValue ? serviceTypeDropdown.getValue() : svcSelect ? svcSelect.value : "auto";
+      const useSudo = useSudoChecked;
+      const serviceType = serviceTypeDropdown?.getValue?.() || "auto";
       runBtn.disabled = true;
       runBtn.innerHTML = `<span>\u23F3 ${isUpgrade ? "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435..." : "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430..."}</span>`;
       termEl.innerHTML = `<div style="color:#e2e8f0;">[1/6] \u0417\u0430\u043F\u0443\u0441\u043A \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0430 ${isUpgrade ? "\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F" : "\u0440\u0430\u0437\u0432\u0435\u0440\u0442\u044B\u0432\u0430\u043D\u0438\u044F"} \u043D\u0430 ${escapeHtml(
@@ -2035,8 +2045,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         showToast(`\u041E\u0448\u0438\u0431\u043A\u0430: ${err.message}`, "error");
       }
     });
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
   }
 
   // src/ui/editServerModal.ts
@@ -2065,21 +2073,29 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       }
     }
     const vaultSecrets = await fetchVaultSecrets();
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-md";
     let activeDropdownControllers = [];
+    let saveCoreChecked = true;
+    let agentEnabledChecked = Boolean(srv.connection?.agent?.enabled);
+    let canaryCheckedState = Boolean(srv.rollout?.canary);
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: isNew ? "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0443\u0437\u0435\u043B \u0432\u043E \u0444\u043B\u043E\u0442" : `\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u0443\u0437\u043B\u0430: ${srv.name || srv.id}`,
+      size: "md",
+      height: "auto",
+      allowMaximize: true,
+      showFooter: true,
+      onClose: () => {
+        activeDropdownControllers.forEach((c) => {
+          try {
+            c.destroy?.();
+          } catch (_) {
+          }
+        });
+        activeDropdownControllers = [];
+      }
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.cssText = "padding:20px;display:flex;flex-direction:column;gap:14px;";
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${ICONS.server}
-        <span style="font-weight:700;font-size:14px;">${isNew ? "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0443\u0437\u0435\u043B \u0432\u043E \u0444\u043B\u043E\u0442" : `\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u0443\u0437\u043B\u0430: ${escapeHtml(srv.name || srv.id)}`}</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
       <div id="cs-fleet-validation-error"></div>
 
       ${isNew ? `
@@ -2135,10 +2151,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           <label class="cs-fleet-form-label">SSH-\u043A\u043B\u044E\u0447 \u0438\u0437 Vault</label>
           <div id="srv-manual-secret-container"></div>
         </div>
-        <div class="cs-fleet-checkbox-row" style="margin-top:8px;margin-bottom:0;">
-          <input type="checkbox" id="srv-manual-save-core" checked />
-          <label for="srv-manual-save-core" style="font-size:11px;cursor:pointer;">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u044D\u0442\u043E\u0442 \u0445\u043E\u0441\u0442 \u0432 \u043E\u0431\u0449\u0443\u044E \u0431\u0430\u0437\u0443 SSH \u044F\u0434\u0440\u0430 (/api/hosts)</label>
-        </div>
+        <div id="srv-manual-save-core-host" style="margin-top:8px;"></div>
       </div>
 
       <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
@@ -2153,10 +2166,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       </div>
 
       <div style="background:rgba(255,255,255,0.03);border:1px solid var(--cs-srv-border);border-radius:10px;padding:14px;">
-        <div class="cs-fleet-checkbox-row" style="margin-bottom:0;">
-          <input type="checkbox" id="srv-agent-enabled" ${srv.connection?.agent?.enabled ? "checked" : ""} />
-          <label for="srv-agent-enabled" style="font-weight:600;font-size:12px;cursor:pointer;">\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C Remote Agent</label>
-        </div>
+        <div id="srv-agent-enabled-host"></div>
         <div id="srv-agent-details" style="${srv.connection?.agent?.enabled ? "display:flex;" : "display:none;"}margin-top:12px;flex-direction:column;gap:12px;">
           <div class="cs-fleet-form-grid" style="grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: start;">
             <div class="cs-fleet-form-group">
@@ -2202,15 +2212,11 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
               <input type="text" class="cs-fleet-form-input" id="srv-tags" value="${escapeHtml((srv.tags || []).join(", "))}" placeholder="linux, web" />
             </div>
           </div>
-          <div class="cs-fleet-checkbox-row">
-            <input type="checkbox" id="srv-rollout-canary" ${srv.rollout?.canary ? "checked" : ""} />
-            <label for="srv-rollout-canary" style="font-size:11px;cursor:pointer;">\u041A\u0430\u043D\u0430\u0440\u0435\u0435\u0447\u043D\u044B\u0439 \u0443\u0437\u0435\u043B (Canary: \u043F\u0435\u0440\u0432\u044B\u043C \u043F\u043E\u043B\u0443\u0447\u0430\u0435\u0442 \u043A\u043E\u043D\u0444\u0438\u0433\u0438)</label>
-          </div>
+          <div id="srv-rollout-canary-host"></div>
         </div>
       </div>
-    </div>
-
-    <div class="cs-fleet-modal-footer">
+  `;
+    modalCtrl.footerEl.innerHTML = `
       <div>
         ${!isNew && srv.id !== "localhost" ? '<button class="cs-fleet-btn-danger" id="cs-fleet-delete-btn">\u0423\u0434\u0430\u043B\u0438\u0442\u044C</button>' : ""}
       </div>
@@ -2218,8 +2224,35 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         <button class="cs-fleet-btn-secondary" id="cs-fleet-cancel-btn">\u041E\u0442\u043C\u0435\u043D\u0430</button>
         <button class="cs-fleet-btn-primary" id="cs-fleet-save-btn">${isNew ? "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0443\u0437\u0435\u043B" : "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C"}</button>
       </div>
-    </div>
   `;
+    activeDropdownControllers.push(
+      window.ConfigStudio.ui.renderCheckbox(modal.querySelector("#srv-manual-save-core-host"), {
+        checked: saveCoreChecked,
+        label: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u044D\u0442\u043E\u0442 \u0445\u043E\u0441\u0442 \u0432 \u043E\u0431\u0449\u0443\u044E \u0431\u0430\u0437\u0443 SSH \u044F\u0434\u0440\u0430 (/api/hosts)",
+        size: "sm",
+        onChange: (val) => {
+          saveCoreChecked = val;
+        }
+      }),
+      window.ConfigStudio.ui.renderToggle(modal.querySelector("#srv-agent-enabled-host"), {
+        checked: agentEnabledChecked,
+        label: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C Remote Agent",
+        size: "sm",
+        onChange: (checked) => {
+          agentEnabledChecked = checked;
+          const det = modal.querySelector("#srv-agent-details");
+          if (det) det.style.display = checked ? "flex" : "none";
+        }
+      }),
+      window.ConfigStudio.ui.renderCheckbox(modal.querySelector("#srv-rollout-canary-host"), {
+        checked: canaryCheckedState,
+        label: "\u041A\u0430\u043D\u0430\u0440\u0435\u0435\u0447\u043D\u044B\u0439 \u0443\u0437\u0435\u043B (Canary: \u043F\u0435\u0440\u0432\u044B\u043C \u043F\u043E\u043B\u0443\u0447\u0430\u0435\u0442 \u043A\u043E\u043D\u0444\u0438\u0433\u0438)",
+        size: "sm",
+        onChange: (val) => {
+          canaryCheckedState = val;
+        }
+      })
+    );
     const hostPickerContainer = modal.querySelector("#srv-host-picker-container");
     const hostPreview = modal.querySelector("#srv-host-preview");
     const manualContainer = modal.querySelector("#srv-manual-ssh-container");
@@ -2350,35 +2383,18 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           }
         }
       };
-      if (window.ConfigStudio?.ui?.renderDropdown) {
-        const ctrl = window.ConfigStudio.ui.renderDropdown(hostPickerContainer, {
-          options,
-          value: srv.sshHostRef || "",
-          placeholder: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0445\u043E\u0441\u0442 \u0438\u0437 \u044F\u0434\u0440\u0430...",
-          searchable: options.length > 4,
-          searchPlaceholder: "\u041F\u043E\u0438\u0441\u043A \u0445\u043E\u0441\u0442\u0430...",
-          onChange: onHostChange
-        });
-        activeDropdownControllers.push(ctrl);
-      } else {
-        hostPickerContainer.innerHTML = `
-        <select class="cs-fleet-form-select" id="srv-host-select">
-          ${options.map((o) => `<option value="${escapeHtml(o.value)}" ${srv.sshHostRef === o.value ? "selected" : ""}>${escapeHtml(o.label)} ${o.subtitle ? `\u2014 ${escapeHtml(o.subtitle)}` : ""}</option>`).join("")}
-        </select>
-      `;
-        const sel = hostPickerContainer.querySelector("#srv-host-select");
-        sel.addEventListener("change", (e) => onHostChange(e.target.value));
-      }
+      const ctrl = window.ConfigStudio.ui.renderDropdown(hostPickerContainer, {
+        options,
+        value: srv.sshHostRef || "",
+        placeholder: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0445\u043E\u0441\u0442 \u0438\u0437 \u044F\u0434\u0440\u0430...",
+        searchable: options.length > 4,
+        searchPlaceholder: "\u041F\u043E\u0438\u0441\u043A \u0445\u043E\u0441\u0442\u0430...",
+        onChange: onHostChange
+      });
+      activeDropdownControllers.push(ctrl);
       if (srv.sshHostRef) {
         onHostChange(srv.sshHostRef);
       }
-    }
-    const agentCheckbox = modal.querySelector("#srv-agent-enabled");
-    const agentDetails = modal.querySelector("#srv-agent-details");
-    if (agentCheckbox && agentDetails) {
-      agentCheckbox.addEventListener("change", () => {
-        agentDetails.style.display = agentCheckbox.checked ? "flex" : "none";
-      });
     }
     const secretContainer = modal.querySelector("#srv-agent-secret-container");
     if (secretContainer) {
@@ -2410,35 +2426,20 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         })
       ];
       const agentSecret = srv.connection?.agent?.vaultSecret || srv.connection?.agent?.secretRef || (vaultSecrets.find((v) => v.id === `agent:${srv.id}`) ? `agent:${srv.id}` : "");
-      if (window.ConfigStudio?.ui?.renderDropdown) {
-        const ctrl = window.ConfigStudio.ui.renderDropdown(secretContainer, {
-          options: secOptions,
-          value: agentSecret,
-          placeholder: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0441\u0435\u043A\u0440\u0435\u0442 \u0438\u0437 Vault...",
-          searchable: secOptions.length > 5,
-          searchPlaceholder: "\u041F\u043E\u0438\u0441\u043A \u0441\u0435\u043A\u0440\u0435\u0442\u0430...",
-          onChange: (val) => {
-            srv.connection = srv.connection || {};
-            srv.connection.agent = srv.connection.agent || {};
-            srv.connection.agent.vaultSecret = val || "";
-            delete srv.connection.agent.secretRef;
-          }
-        });
-        activeDropdownControllers.push(ctrl);
-      } else {
-        secretContainer.innerHTML = `
-        <select class="cs-fleet-form-select" id="srv-agent-secret">
-          ${secOptions.map((v) => `<option value="${escapeHtml(v.value)}" ${agentSecret === v.value ? "selected" : ""}>${escapeHtml(v.label)}</option>`).join("")}
-        </select>
-      `;
-        const sel = secretContainer.querySelector("#srv-agent-secret");
-        sel.addEventListener("change", (e) => {
+      const ctrl = window.ConfigStudio.ui.renderDropdown(secretContainer, {
+        options: secOptions,
+        value: agentSecret,
+        placeholder: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0441\u0435\u043A\u0440\u0435\u0442 \u0438\u0437 Vault...",
+        searchable: secOptions.length > 5,
+        searchPlaceholder: "\u041F\u043E\u0438\u0441\u043A \u0441\u0435\u043A\u0440\u0435\u0442\u0430...",
+        onChange: (val) => {
           srv.connection = srv.connection || {};
           srv.connection.agent = srv.connection.agent || {};
-          srv.connection.agent.vaultSecret = e.target.value || "";
+          srv.connection.agent.vaultSecret = val || "";
           delete srv.connection.agent.secretRef;
-        });
-      }
+        }
+      });
+      activeDropdownControllers.push(ctrl);
     }
     const manualAgentBtn = modal.querySelector("#cs-modal-manual-agent-btn");
     if (manualAgentBtn) {
@@ -2466,25 +2467,17 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       });
     }
     function closeModal() {
-      activeDropdownControllers.forEach((c) => {
-        try {
-          c.destroy();
-        } catch (_) {
-        }
-      });
-      activeDropdownControllers = [];
-      overlay.remove();
+      modalCtrl.close();
     }
-    modal.querySelector(".cs-fleet-modal-close")?.addEventListener("click", closeModal);
-    modal.querySelector("#cs-fleet-cancel-btn")?.addEventListener("click", closeModal);
-    modal.querySelector("#cs-fleet-save-btn")?.addEventListener("click", async () => {
+    modalCtrl.footerEl.querySelector("#cs-fleet-cancel-btn")?.addEventListener("click", closeModal);
+    modalCtrl.footerEl.querySelector("#cs-fleet-save-btn")?.addEventListener("click", async () => {
       const idInput = modal.querySelector("#srv-id");
       const nameInput = modal.querySelector("#srv-name");
       const groupInput = modal.querySelector("#srv-group");
       const tagsInput = modal.querySelector("#srv-tags");
-      const agentEnabled = modal.querySelector("#srv-agent-enabled")?.checked || false;
+      const agentEnabled = agentEnabledChecked;
       const agentPort = parseInt(modal.querySelector("#srv-agent-port")?.value, 10) || 8085;
-      const canaryChecked = modal.querySelector("#srv-rollout-canary")?.checked || false;
+      const canaryChecked = canaryCheckedState;
       if (idInput && isNew) srv.id = idInput.value.trim();
       if (nameInput) srv.name = nameInput.value.trim();
       if (groupInput) srv.group = groupInput.value.trim() || "default";
@@ -2502,7 +2495,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         const mHost = modal.querySelector("#srv-manual-host")?.value.trim();
         const mPort = parseInt(modal.querySelector("#srv-manual-port")?.value, 10) || 22;
         const mUser = modal.querySelector("#srv-manual-user")?.value.trim() || "root";
-        const saveCore = modal.querySelector("#srv-manual-save-core")?.checked;
+        const saveCore = saveCoreChecked;
         if (!mHost) {
           showToast("\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0445\u043E\u0441\u0442 \u0438\u043B\u0438 IP \u0434\u043B\u044F SSH", "error");
           return;
@@ -2593,7 +2586,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F: ${err.message}`, "error");
       }
     });
-    const delBtn = modal.querySelector("#cs-fleet-delete-btn");
+    const delBtn = modalCtrl.footerEl.querySelector("#cs-fleet-delete-btn");
     if (delBtn) {
       delBtn.addEventListener("click", async () => {
         if (!confirm(`\u0412\u044B \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u0445\u043E\u0442\u0438\u0442\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0443\u0437\u0435\u043B "${srv.name}" \u0438\u0437 servers.yaml?`)) return;
@@ -2610,8 +2603,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         }
       });
     }
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
   }
 
   // src/ui/serverCard.ts
@@ -2775,10 +2766,24 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       showToast("\u0412 \u0438\u043D\u0432\u0435\u043D\u0442\u0430\u0440\u0435 \u043D\u0435\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u043D\u044B\u0445 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u0432 (\u0442\u043E\u043B\u044C\u043A\u043E localhost)", "warning");
       return;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-lg cs-fleet-modal-fixed";
+    let useSudoChecked = true;
+    let skipHealthyChecked = true;
+    const uiControllers = [];
+    const rowCheckMap = /* @__PURE__ */ new Map();
+    const cleanup = () => {
+      while (uiControllers.length > 0) uiControllers.pop()?.destroy?.();
+      rowCheckMap.clear();
+    };
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: "\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 (Fleet Batch Provisioning)",
+      size: "lg",
+      height: "fixed",
+      allowMaximize: true,
+      showFooter: true,
+      onClose: cleanup
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.cssText = "padding:16px 20px;display:flex;flex-direction:column;gap:14px;";
     const selectedMap = /* @__PURE__ */ new Set();
     if (initialSelectedIds && initialSelectedIds.length > 0) {
       initialSelectedIds.forEach((id) => selectedMap.add(id));
@@ -2795,15 +2800,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     let isRunning = false;
     let batchAbortCtrl = null;
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span style="color:var(--cs-srv-accent);">${ICONS.agent}</span>
-        <span style="font-weight:700;font-size:14px;">\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 (Fleet Batch Provisioning)</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;">
       <!-- Banner -->
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:12px 14px;font-size:12px;color:var(--cs-srv-text-primary);line-height:1.5;">
         <div>
@@ -2833,14 +2829,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:12px;color:var(--cs-srv-text-primary);">
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="cs-batch-sudo" checked />
-            <span>\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C sudo</span>
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
-            <input type="checkbox" id="cs-batch-skip-healthy" checked />
-            <span>\u041F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u0442\u044C \u0441\u0435\u0440\u0432\u0435\u0440\u044B \u0441 \u0443\u0436\u0435 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u043C \u0430\u0433\u0435\u043D\u0442\u043E\u043C</span>
-          </label>
+          <div id="cs-batch-sudo-host"></div>
+          <div id="cs-batch-skip-healthy-host"></div>
         </div>
       </div>
 
@@ -2876,9 +2866,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         <div id="cs-batch-execution-list" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;padding-right:2px;">
         </div>
       </div>
-    </div>
-
-    <div class="cs-fleet-modal-footer">
+  `;
+    modalCtrl.footerEl.innerHTML = `
       <div id="cs-batch-status-hint" style="font-size:11px;color:var(--cs-srv-text-muted);">
         \u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0446\u0435\u043B\u0435\u0432\u044B\u0435 \u0441\u0435\u0440\u0432\u0435\u0440\u044B \u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443\xBB.
       </div>
@@ -2888,8 +2877,25 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           ${ICONS.agent} <span>\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443 (${selectedMap.size})</span>
         </button>
       </div>
-    </div>
   `;
+    uiControllers.push(
+      window.ConfigStudio.ui.renderToggle(modal.querySelector("#cs-batch-sudo-host"), {
+        checked: useSudoChecked,
+        label: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C sudo",
+        size: "sm",
+        onChange: (val) => {
+          useSudoChecked = val;
+        }
+      }),
+      window.ConfigStudio.ui.renderCheckbox(modal.querySelector("#cs-batch-skip-healthy-host"), {
+        checked: skipHealthyChecked,
+        label: "\u041F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u0442\u044C \u0441\u0435\u0440\u0432\u0435\u0440\u044B \u0441 \u0443\u0436\u0435 \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u043C \u0430\u0433\u0435\u043D\u0442\u043E\u043C",
+        size: "sm",
+        onChange: (val) => {
+          skipHealthyChecked = val;
+        }
+      })
+    );
     const serviceTypeContainer = modal.querySelector("#cs-batch-service-type-container");
     let serviceTypeDropdown = null;
     const svcOptions = [
@@ -2898,45 +2904,34 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       { value: "openrc", label: "OpenRC (/etc/init.d)", subtitle: "Alpine Linux, Gentoo", badge: "ALPINE", badgeColor: "green" },
       { value: "none", label: "\u0411\u0435\u0437 \u0441\u043B\u0443\u0436\u0431\u044B (nohup \u043F\u0440\u043E\u0446\u0435\u0441\u0441)", subtitle: "\u0412\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0439 \u0437\u0430\u043F\u0443\u0441\u043A", badge: "NOHUP", badgeColor: "amber" }
     ];
-    if (window.ConfigStudio?.ui?.renderDropdown) {
-      serviceTypeDropdown = window.ConfigStudio.ui.renderDropdown(serviceTypeContainer, {
-        options: svcOptions,
-        value: "auto",
-        placeholder: "\u0422\u0438\u043F \u0441\u043B\u0443\u0436\u0431\u044B..."
-      });
-    } else {
-      serviceTypeContainer.innerHTML = `
-      <select id="cs-batch-service-type" class="cs-fleet-form-select">
-        <option value="auto">\u0410\u0432\u0442\u043E\u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0435\u043D\u0438\u0435 (systemd / OpenRC)</option>
-        <option value="systemd">systemd (/etc/systemd/system)</option>
-        <option value="openrc">OpenRC (/etc/init.d)</option>
-        <option value="none">\u0411\u0435\u0437 \u0441\u043B\u0443\u0436\u0431\u044B (nohup)</option>
-      </select>
-    `;
-    }
+    serviceTypeDropdown = window.ConfigStudio.ui.renderDropdown(serviceTypeContainer, {
+      options: svcOptions,
+      value: "auto",
+      placeholder: "\u0422\u0438\u043F \u0441\u043B\u0443\u0436\u0431\u044B..."
+    });
     const targetListEl = modal.querySelector("#cs-batch-target-list");
     const selectedCountEl = modal.querySelector("#cs-batch-selected-count");
-    const runBtn = modal.querySelector("#cs-batch-run-btn");
-    const closeBtn = modal.querySelector("#cs-batch-close-btn");
+    const runBtn = modalCtrl.footerEl.querySelector("#cs-batch-run-btn");
+    const closeBtn = modalCtrl.footerEl.querySelector("#cs-batch-close-btn");
     const progressSection = modal.querySelector("#cs-batch-progress-section");
     const progressBar = modal.querySelector("#cs-batch-progress-bar");
     const progressStats = modal.querySelector("#cs-batch-progress-stats");
     const executionListEl = modal.querySelector("#cs-batch-execution-list");
-    const statusHint = modal.querySelector("#cs-batch-status-hint");
+    const statusHint = modalCtrl.footerEl.querySelector("#cs-batch-status-hint");
     function updateSelectionView() {
       selectedCountEl.textContent = String(selectedMap.size);
       runBtn.innerHTML = `${ICONS.agent} <span>\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443 (${selectedMap.size})</span>`;
       runBtn.disabled = selectedMap.size === 0;
       modal.querySelectorAll(".cs-batch-host-item").forEach((row) => {
         const id = row.getAttribute("data-id");
-        const chk = row.querySelector('input[type="checkbox"]');
         const isSel = id ? selectedMap.has(id) : false;
-        if (chk) chk.checked = isSel;
+        if (id) rowCheckMap.get(id)?.setChecked(isSel);
         row.classList.toggle("selected", isSel);
       });
     }
     function renderTargetList() {
       targetListEl.innerHTML = "";
+      rowCheckMap.clear();
       nonLocalServers.forEach((s) => {
         const hasAgent = Boolean(s.connection?.agent?.enabled);
         const hostInfo = s.connection?.ssh?.host ? `${s.connection.ssh.user || "root"}@${s.connection.ssh.host}:${s.connection.ssh.port || 22}` : s.id;
@@ -2946,7 +2941,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         row.setAttribute("data-id", s.id);
         row.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-          <input type="checkbox" ${isSel ? "checked" : ""} style="cursor:pointer;" />
+          <div class="cs-batch-host-chk-host"></div>
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;">
               <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">${escapeHtml(s.name || s.id)}</span>
@@ -2959,18 +2954,26 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           ${hasAgent ? '<span class="cs-batch-status-pill cs-batch-status-success">\u2713 \u0410\u0433\u0435\u043D\u0442 \u0430\u043A\u0442\u0438\u0432\u0435\u043D</span>' : '<span class="cs-batch-status-pill cs-batch-status-pending">\u0422\u043E\u043B\u044C\u043A\u043E SSH</span>'}
         </div>
       `;
+        const chkCtrl = window.ConfigStudio.ui.renderCheckbox(row.querySelector(".cs-batch-host-chk-host"), {
+          size: "sm",
+          checked: isSel,
+          onChange: (checked) => {
+            if (isRunning) {
+              chkCtrl.setChecked(selectedMap.has(s.id));
+              return;
+            }
+            if (checked) selectedMap.add(s.id);
+            else selectedMap.delete(s.id);
+            updateSelectionView();
+          }
+        });
+        rowCheckMap.set(s.id, chkCtrl);
+        uiControllers.push(chkCtrl);
         row.addEventListener("click", (e) => {
           if (isRunning) return;
-          if (e.target.tagName !== "INPUT") {
-            const chk2 = row.querySelector('input[type="checkbox"]');
-            if (chk2) chk2.checked = !chk2.checked;
-          }
-          const chk = row.querySelector('input[type="checkbox"]');
-          if (chk?.checked) {
-            selectedMap.add(s.id);
-          } else {
-            selectedMap.delete(s.id);
-          }
+          if (e.target.closest(".cs-batch-host-chk-host")) return;
+          if (selectedMap.has(s.id)) selectedMap.delete(s.id);
+          else selectedMap.add(s.id);
           updateSelectionView();
         });
         targetListEl.appendChild(row);
@@ -3006,9 +3009,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         serviceTypeDropdown?.destroy();
       } catch (_) {
       }
-      overlay.remove();
+      modalCtrl.close();
     }
-    modal.querySelector(".cs-fleet-modal-close")?.addEventListener("click", closeModal);
     closeBtn?.addEventListener("click", closeModal);
     modal.querySelector("#cs-batch-switch-to-links")?.addEventListener("click", (e) => {
       e.preventDefault();
@@ -3086,10 +3088,9 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       const targetIds = Array.from(selectedMap);
       const customPort = parseInt(modal.querySelector("#cs-batch-port").value, 10) || 8085;
       const concurrency = parseInt(modal.querySelector("#cs-batch-concurrency").value, 10) || 4;
-      const useSudo = modal.querySelector("#cs-batch-sudo").checked;
-      const skipHealthy = modal.querySelector("#cs-batch-skip-healthy").checked;
-      const svcSelect = modal.querySelector("#cs-batch-service-type");
-      const serviceType = serviceTypeDropdown?.getValue ? serviceTypeDropdown.getValue() : svcSelect ? svcSelect.value : "auto";
+      const useSudo = useSudoChecked;
+      const skipHealthy = skipHealthyChecked;
+      const serviceType = serviceTypeDropdown?.getValue?.() || "auto";
       targetIds.forEach((id) => {
         const srv = servers.find((s) => s.id === id);
         const initStatus = {
@@ -3257,8 +3258,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         }
       })();
     });
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
   }
 
   // src/ui/rawYamlModal.ts
@@ -3289,37 +3288,32 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         console.warn("[servers] openCustomTab failed, falling back to modal:", err);
       }
     }
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-lg cs-fleet-modal-fixed";
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 servers.yaml",
+      size: "lg",
+      height: "fixed",
+      allowMaximize: true,
+      showFooter: true,
+      footerJustify: "end"
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.padding = "16px";
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${ICONS.server}
-        <span style="font-weight:700;font-size:14px;">\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 servers.yaml</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-    <div class="cs-fleet-modal-body" style="padding:16px;">
       <textarea id="cs-fleet-yaml-textarea" class="cs-fleet-form-textarea" rows="18" style="font-family:monospace;font-size:12px;background:var(--cs-srv-bg-base);color:var(--cs-srv-text-primary);">${escapeHtml(
       rawContent
     )}</textarea>
-    </div>
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-fleet-yaml-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
-        <button class="cs-fleet-btn-primary" id="cs-fleet-yaml-save">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C YAML</button>
-      </div>
+  `;
+    modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <button class="cs-fleet-btn-secondary" id="cs-fleet-yaml-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
+      <button class="cs-fleet-btn-primary" id="cs-fleet-yaml-save">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C YAML</button>
     </div>
   `;
     function closeModal() {
-      overlay.remove();
+      modalCtrl.close();
     }
-    modal.querySelector(".cs-fleet-modal-close")?.addEventListener("click", closeModal);
-    modal.querySelector("#cs-fleet-yaml-cancel")?.addEventListener("click", closeModal);
-    modal.querySelector("#cs-fleet-yaml-save")?.addEventListener("click", async () => {
+    modalCtrl.footerEl.querySelector("#cs-fleet-yaml-cancel")?.addEventListener("click", closeModal);
+    modalCtrl.footerEl.querySelector("#cs-fleet-yaml-save")?.addEventListener("click", async () => {
       const newYaml = modal.querySelector("#cs-fleet-yaml-textarea").value;
       try {
         await saveRawYaml(newYaml);
@@ -3330,8 +3324,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F YAML: ${err.message}`, "error");
       }
     });
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
   }
 
   // src/ui/headerSwitcher.ts
@@ -3620,10 +3612,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
   // src/ui/sendFileModal.ts
   async function openSendToFleetModal(filename, fileContent) {
     const servers = store.getServers();
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-md";
     const targetOptions = servers.map((s) => {
       const isLocal = s.id === "localhost";
       const hasAgent = Boolean(s.connection?.agent?.enabled);
@@ -3655,16 +3643,21 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     });
     let selectedTargetId = targetOptions[0]?.value || "localhost";
     let targetDropdownCtrl = null;
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0444\u0430\u0439\u043B \u043D\u0430 \u0443\u0437\u0435\u043B \u0444\u043B\u043E\u0442\u0430",
+      size: "md",
+      showFooter: true,
+      footerJustify: "end",
+      onClose: () => {
+        try {
+          targetDropdownCtrl?.destroy();
+        } catch (_) {
+        }
+      }
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.cssText = "padding:20px;display:flex;flex-direction:column;gap:14px;";
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${ICONS.send}
-        <span style="font-weight:700;font-size:14px;">\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0444\u0430\u0439\u043B \u043D\u0430 \u0443\u0437\u0435\u043B \u0444\u043B\u043E\u0442\u0430</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
       <div class="cs-fleet-form-group">
         <label class="cs-fleet-form-label">\u0424\u0430\u0439\u043B \u0434\u043B\u044F \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0438</label>
         <input type="text" class="cs-fleet-form-input" value="${escapeHtml(filename)}" readonly style="opacity:0.75;cursor:not-allowed;" />
@@ -3693,27 +3686,17 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         <label class="cs-fleet-form-label">\u0418\u043C\u044F \u0444\u0430\u0439\u043B\u0430 \u043D\u0430 \u0446\u0435\u043B\u0435\u0432\u043E\u043C \u0443\u0437\u043B\u0435</label>
         <input type="text" class="cs-fleet-form-input" id="fleet-send-dest-filename" value="${escapeHtml(filename)}" />
       </div>
-    </div>
-
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="fleet-send-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
-        <button class="cs-fleet-btn-primary" id="fleet-send-submit">${ICONS.send} <span>\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C</span></button>
-      </div>
+  `;
+    modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <button class="cs-fleet-btn-secondary" id="fleet-send-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
+      <button class="cs-fleet-btn-primary" id="fleet-send-submit">${ICONS.send} <span>\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C</span></button>
     </div>
   `;
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
     const closeModal = () => {
-      try {
-        targetDropdownCtrl?.destroy();
-      } catch (_) {
-      }
-      overlay.remove();
+      modalCtrl.close();
     };
-    modal.querySelector(".cs-fleet-modal-close")?.addEventListener("click", closeModal);
-    modal.querySelector("#fleet-send-cancel")?.addEventListener("click", closeModal);
+    modalCtrl.footerEl.querySelector("#fleet-send-cancel")?.addEventListener("click", closeModal);
     const targetContainer = modal.querySelector("#fleet-send-target-container");
     const destDirLabel = modal.querySelector("#fleet-send-dest-dir-label");
     const destDirInput = modal.querySelector("#fleet-send-dest-dir");
@@ -3722,7 +3705,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     const pickerContainer = modal.querySelector("#fleet-send-folder-picker");
     const pickerCrumbs = modal.querySelector("#fleet-send-picker-crumbs");
     const pickerItems = modal.querySelector("#fleet-send-picker-items");
-    const submitBtn = modal.querySelector("#fleet-send-submit");
+    const submitBtn = modalCtrl.footerEl.querySelector("#fleet-send-submit");
     function updateTargetDirState(srvId) {
       selectedTargetId = srvId;
       const srv = servers.find((s) => s.id === srvId);
@@ -3739,7 +3722,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         loadFolderPicker(destDirInput.value || (srvId === "localhost" ? "" : "/"));
       }
     }
-    if (window.ConfigStudio?.ui?.renderDropdown && targetContainer) {
+    if (targetContainer) {
       targetDropdownCtrl = window.ConfigStudio.ui.renderDropdown(targetContainer, {
         options: targetOptions,
         value: selectedTargetId,
@@ -3748,18 +3731,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         searchPlaceholder: "\u041F\u043E\u0438\u0441\u043A \u0443\u0437\u043B\u0430...",
         onChange: (val) => updateTargetDirState(val)
       });
-    } else {
-      targetContainer.innerHTML = `
-      <select class="cs-fleet-form-select" id="fleet-send-target-select">
-        ${targetOptions.map(
-        (t) => `<option value="${escapeHtml(t.value)}" ${t.value === selectedTargetId ? "selected" : ""}>${escapeHtml(
-          t.label
-        )} (${escapeHtml(t.subtitle)})</option>`
-      ).join("")}
-      </select>
-    `;
-      const sel = targetContainer.querySelector("select");
-      sel?.addEventListener("change", (e) => updateTargetDirState(e.target.value));
     }
     let pickerActive = false;
     browseBtn.addEventListener("click", () => {
@@ -3923,24 +3894,23 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       return;
     }
     const agentUrl = server.connection.agent.url;
-    const overlay = document.createElement("div");
-    overlay.className = "cs-fleet-modal-overlay";
-    const modal = document.createElement("div");
-    modal.className = "cs-fleet-modal-content cs-fleet-modal-md";
+    let metricsChecked = true;
+    let healthChecked = true;
+    const controllers = [];
+    const cleanup = () => {
+      while (controllers.length > 0) controllers.pop()?.destroy?.();
+    };
+    const modalCtrl = window.ConfigStudio.ui.renderModal({
+      title: `\u0422\u043E\u043A\u0435\u043D\u044B \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430 (${server.name})`,
+      subtitle: "\u0418\u0437\u043E\u043B\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 Read-Only \u0442\u043E\u043A\u0435\u043D\u044B \u0434\u043B\u044F Prometheus, Grafana, Zabbix \u0438\u043B\u0438 CI/CD",
+      size: "md",
+      showFooter: true,
+      footerJustify: "end",
+      onClose: cleanup
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.cssText = "padding:20px;display:flex;flex-direction:column;gap:14px;";
     modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${ICONS.shield}
-        <span style="font-weight:700;font-size:14px;">\u0422\u043E\u043A\u0435\u043D\u044B \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430 (${escapeHtml(server.name)})</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
-      <p style="font-size:12px;color:#8b949e;margin:0;">
-        \u0418\u0437\u043E\u043B\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 Read-Only \u0442\u043E\u043A\u0435\u043D\u044B \u0434\u043B\u044F Prometheus, Grafana, Zabbix \u0438\u043B\u0438 CI/CD. \u0418\u043C\u0435\u044E\u0442 \u0434\u043E\u0441\u0442\u0443\u043F \u0442\u043E\u043B\u044C\u043A\u043E \u043A \u043C\u0435\u0442\u0440\u0438\u043A\u0430\u043C \u0438 \u0442\u0435\u043B\u0435\u043C\u0435\u0442\u0440\u0438\u0438.
-      </p>
-
       <div style="padding:12px;background:rgba(0,0,0,0.3);border:1px solid #30363d;border-radius:10px;display:flex;flex-direction:column;gap:10px;">
         <div style="font-size:11px;font-weight:600;text-transform:uppercase;color:#00d2b4;">+ \u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0442\u043E\u043A\u0435\u043D \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430</div>
         <div style="display:flex;gap:8px;">
@@ -3948,8 +3918,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           <input type="text" id="cs-new-tok-desc" class="cs-fleet-form-input" placeholder="\u041E\u043F\u0438\u0441\u0430\u043D\u0438\u0435" style="flex:1;" />
         </div>
         <div style="display:flex;gap:16px;font-size:12px;color:#c9d1d9;">
-          <label style="cursor:pointer;"><input type="checkbox" id="top-metrics" checked style="accent-color:#00d2b4;"> metrics (Prometheus)</label>
-          <label style="cursor:pointer;"><input type="checkbox" id="top-health" checked style="accent-color:#00d2b4;"> health (Uptime)</label>
+          <div id="top-metrics-host"></div>
+          <div id="top-health-host"></div>
         </div>
         <button type="button" id="cs-btn-create-tok" class="cs-fleet-btn-primary" style="align-self:flex-start;padding:6px 12px;font-size:11px;">\u0421\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u043E\u043A\u0435\u043D</button>
       </div>
@@ -3957,17 +3927,32 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       <div id="cs-tokens-list" style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;">
         <div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">\u23F3 \u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0442\u043E\u043A\u0435\u043D\u043E\u0432...</div>
       </div>
-    </div>
-
-    <div class="cs-fleet-modal-footer">
-      <div></div>
+  `;
+    modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;width:100%;">
       <button class="cs-fleet-btn-secondary cs-fleet-modal-close">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button>
     </div>
   `;
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
-    const closeModal = () => overlay.remove();
-    modal.querySelectorAll(".cs-fleet-modal-close").forEach((b) => b.addEventListener("click", closeModal));
+    controllers.push(
+      window.ConfigStudio.ui.renderCheckbox(modal.querySelector("#top-metrics-host"), {
+        checked: metricsChecked,
+        label: "metrics (Prometheus)",
+        size: "sm",
+        onChange: (val) => {
+          metricsChecked = val;
+        }
+      }),
+      window.ConfigStudio.ui.renderCheckbox(modal.querySelector("#top-health-host"), {
+        checked: healthChecked,
+        label: "health (Uptime)",
+        size: "sm",
+        onChange: (val) => {
+          healthChecked = val;
+        }
+      })
+    );
+    const closeModal = () => modalCtrl.close();
+    modalCtrl.footerEl.querySelectorAll(".cs-fleet-modal-close").forEach((b) => b.addEventListener("click", closeModal));
     const listContainer = modal.querySelector("#cs-tokens-list");
     async function loadTokens() {
       listContainer.innerHTML = '<div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">\u23F3 \u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0442\u043E\u043A\u0435\u043D\u043E\u0432...</div>';
@@ -4048,8 +4033,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         return;
       }
       const topics = [];
-      if (modal.querySelector("#top-metrics")?.checked) topics.push("metrics");
-      if (modal.querySelector("#top-health")?.checked) topics.push("health");
+      if (metricsChecked) topics.push("metrics");
+      if (healthChecked) topics.push("health");
       try {
         const token = await getAgentAuthToken(server);
         const res = await fetch(`/api/remote-proxy/api/tokens`, {

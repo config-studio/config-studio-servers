@@ -10,26 +10,28 @@ import { openManualAgentModal } from './manualAgentModal';
  */
 
 export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = false): void {
-  const overlay = document.createElement('div');
-  overlay.className = 'cs-fleet-modal-overlay';
+  let useSudoChecked = true;
+  let sudoToggleCtrl: any = null;
+  let serviceTypeDropdown: DropdownController | null = null;
 
-  const modal = document.createElement('div');
-  modal.className = 'cs-fleet-modal-content cs-fleet-modal-lg';
+  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+    title: isUpgrade
+      ? `1-Click Обновление Remote Agent на ${srv.name}`
+      : `1-Click Установка Remote Agent на ${srv.name}`,
+    size: 'lg',
+    height: 'auto',
+    allowMaximize: true,
+    showFooter: true,
+    footerJustify: 'end',
+    onClose: () => {
+      try { serviceTypeDropdown?.destroy(); } catch (_) {}
+      try { sudoToggleCtrl?.destroy(); } catch (_) {}
+    }
+  });
 
+  const modal = modalCtrl.bodyEl;
+  modal.style.padding = '16px 20px';
   modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span>${ICONS.agent}</span>
-        <span style="font-weight:700;font-size:14px;">${
-          isUpgrade
-            ? `1-Click Обновление Remote Agent на ${escapeHtml(srv.name)}`
-            : `1-Click Установка Remote Agent на ${escapeHtml(srv.name)}`
-        }</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;">
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:14px;margin-bottom:14px;font-size:12px;color:var(--cs-srv-text-primary);">
         ${
           isUpgrade
@@ -59,10 +61,7 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
         </div>
       </div>
 
-      <div class="cs-fleet-checkbox-row" style="margin-bottom:10px;">
-        <input type="checkbox" id="cs-install-sudo" checked />
-        <label for="cs-install-sudo">Использовать sudo для привилегированных команд</label>
-      </div>
+      <div id="cs-install-sudo-host" style="margin-bottom:10px;"></div>
 
       <div style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);border:1px solid var(--cs-srv-border);border-radius:8px;padding:8px 12px;font-size:11.5px;">
         <span style="color:var(--cs-srv-text-muted);">Агент уже запущен или нет прямого SSH-доступа?</span>
@@ -77,22 +76,25 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
           isUpgrade ? '[Готов к обновлению] Нажмите «Обновить агент»...' : '[Готов к установке] Нажмите «Начать установку»...'
         }</div>
       </div>
-    </div>
+  `;
 
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-install-cancel-btn">Закрыть</button>
-        <button class="cs-fleet-btn-primary" id="cs-install-run-btn" style="display:inline-flex;align-items:center;gap:6px;">
-          ${ICONS.agent} <span>${isUpgrade ? 'Обновить агент' : 'Начать установку'}</span>
-        </button>
-      </div>
+  modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <button class="cs-fleet-btn-secondary" id="cs-install-cancel-btn">Закрыть</button>
+      <button class="cs-fleet-btn-primary" id="cs-install-run-btn" style="display:inline-flex;align-items:center;gap:6px;">
+        ${ICONS.agent} <span>${isUpgrade ? 'Обновить агент' : 'Начать установку'}</span>
+      </button>
     </div>
   `;
 
-  const serviceTypeContainer = modal.querySelector('#cs-install-service-type-container') as HTMLElement;
-  let serviceTypeDropdown: DropdownController | null = null;
+  sudoToggleCtrl = window.ConfigStudio!.ui!.renderToggle(modal.querySelector('#cs-install-sudo-host') as HTMLElement, {
+    checked: useSudoChecked,
+    label: 'Использовать sudo для привилегированных команд',
+    size: 'sm',
+    onChange: (val: boolean) => { useSudoChecked = val; }
+  });
 
+  const serviceTypeContainer = modal.querySelector('#cs-install-service-type-container') as HTMLElement;
   if (serviceTypeContainer) {
     const svcOptions = [
       { value: 'auto', label: 'Автоопределение (systemd / OpenRC)', subtitle: 'Автоматический выбор', badge: 'AUTO', badgeColor: 'blue' },
@@ -101,48 +103,31 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
       { value: 'none', label: 'Без службы (nohup фоновый процесс)', subtitle: 'Временный запуск без автозагрузки', badge: 'NOHUP', badgeColor: 'amber' }
     ];
 
-    if (window.ConfigStudio?.ui?.renderDropdown) {
-      serviceTypeDropdown = window.ConfigStudio.ui.renderDropdown(serviceTypeContainer, {
-        options: svcOptions,
-        value: 'auto',
-        placeholder: 'Выберите тип службы...'
-      });
-    } else {
-      serviceTypeContainer.innerHTML = `
-        <select id="cs-install-service-type" class="cs-fleet-form-select">
-          <option value="auto">Автоопределение (systemd / OpenRC)</option>
-          <option value="systemd">systemd (/etc/systemd/system)</option>
-          <option value="openrc">OpenRC (/etc/init.d)</option>
-          <option value="none">Без службы (nohup)</option>
-        </select>
-      `;
-    }
+    serviceTypeDropdown = window.ConfigStudio!.ui!.renderDropdown(serviceTypeContainer, {
+      options: svcOptions,
+      value: 'auto',
+      placeholder: 'Выберите тип службы...'
+    });
   }
 
   function closeModal() {
-    try {
-      serviceTypeDropdown?.destroy();
-    } catch (_) {}
-    overlay.remove();
+    modalCtrl.close();
   }
 
-  modal.querySelector('.cs-fleet-modal-close')?.addEventListener('click', closeModal);
-  modal.querySelector('#cs-install-cancel-btn')?.addEventListener('click', closeModal);
+  modalCtrl.footerEl.querySelector('#cs-install-cancel-btn')?.addEventListener('click', closeModal);
   modal.querySelector('#cs-install-manual-btn')?.addEventListener('click', () => {
     closeModal();
     openManualAgentModal(srv);
   });
 
-  const runBtn = modal.querySelector('#cs-install-run-btn') as HTMLButtonElement;
+  const runBtn = modalCtrl.footerEl.querySelector('#cs-install-run-btn') as HTMLButtonElement;
   const termEl = modal.querySelector('#cs-install-terminal') as HTMLElement;
   const portInput = modal.querySelector('#cs-install-port') as HTMLInputElement;
-  const sudoInput = modal.querySelector('#cs-install-sudo') as HTMLInputElement;
-  const svcSelect = modal.querySelector('#cs-install-service-type') as HTMLSelectElement;
 
   runBtn?.addEventListener('click', async () => {
     const customPort = parseInt(portInput.value, 10) || 8085;
-    const useSudo = sudoInput ? sudoInput.checked : true;
-    const serviceType = serviceTypeDropdown?.getValue ? serviceTypeDropdown.getValue() : svcSelect ? svcSelect.value : 'auto';
+    const useSudo = useSudoChecked;
+    const serviceType = (serviceTypeDropdown?.getValue?.() as string) || 'auto';
 
     runBtn.disabled = true;
     runBtn.innerHTML = `<span>⏳ ${isUpgrade ? 'Обновление...' : 'Установка...'}</span>`;
@@ -191,6 +176,4 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
     }
   });
 
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
 }

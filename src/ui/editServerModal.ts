@@ -47,24 +47,26 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
 
   const vaultSecrets = await fetchVaultSecrets();
 
-  const overlay = document.createElement('div');
-  overlay.className = 'cs-fleet-modal-overlay';
+  let activeDropdownControllers: Array<{ destroy?: () => void }> = [];
+  let saveCoreChecked = true;
+  let agentEnabledChecked = Boolean(srv.connection?.agent?.enabled);
+  let canaryCheckedState = Boolean(srv.rollout?.canary);
 
-  const modal = document.createElement('div');
-  modal.className = 'cs-fleet-modal-content cs-fleet-modal-md';
+  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+    title: isNew ? 'Добавить узел во флот' : `Настройка узла: ${srv.name || srv.id}`,
+    size: 'md',
+    height: 'auto',
+    allowMaximize: true,
+    showFooter: true,
+    onClose: () => {
+      activeDropdownControllers.forEach(c => { try { c.destroy?.(); } catch (_) {} });
+      activeDropdownControllers = [];
+    }
+  });
 
-  let activeDropdownControllers: DropdownController[] = [];
-
+  const modal = modalCtrl.bodyEl;
+  modal.style.cssText = 'padding:20px;display:flex;flex-direction:column;gap:14px;';
   modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${ICONS.server}
-        <span style="font-weight:700;font-size:14px;">${isNew ? 'Добавить узел во флот' : `Настройка узла: ${escapeHtml(srv.name || srv.id)}`}</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
       <div id="cs-fleet-validation-error"></div>
 
       ${isNew ? `
@@ -120,10 +122,7 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
           <label class="cs-fleet-form-label">SSH-ключ из Vault</label>
           <div id="srv-manual-secret-container"></div>
         </div>
-        <div class="cs-fleet-checkbox-row" style="margin-top:8px;margin-bottom:0;">
-          <input type="checkbox" id="srv-manual-save-core" checked />
-          <label for="srv-manual-save-core" style="font-size:11px;cursor:pointer;">Сохранить этот хост в общую базу SSH ядра (/api/hosts)</label>
-        </div>
+        <div id="srv-manual-save-core-host" style="margin-top:8px;"></div>
       </div>
 
       <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
@@ -138,10 +137,7 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
       </div>
 
       <div style="background:rgba(255,255,255,0.03);border:1px solid var(--cs-srv-border);border-radius:10px;padding:14px;">
-        <div class="cs-fleet-checkbox-row" style="margin-bottom:0;">
-          <input type="checkbox" id="srv-agent-enabled" ${srv.connection?.agent?.enabled ? 'checked' : ''} />
-          <label for="srv-agent-enabled" style="font-weight:600;font-size:12px;cursor:pointer;">Подключить Remote Agent</label>
-        </div>
+        <div id="srv-agent-enabled-host"></div>
         <div id="srv-agent-details" style="${srv.connection?.agent?.enabled ? 'display:flex;' : 'display:none;'}margin-top:12px;flex-direction:column;gap:12px;">
           <div class="cs-fleet-form-grid" style="grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: start;">
             <div class="cs-fleet-form-group">
@@ -187,15 +183,12 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
               <input type="text" class="cs-fleet-form-input" id="srv-tags" value="${escapeHtml((srv.tags || []).join(', '))}" placeholder="linux, web" />
             </div>
           </div>
-          <div class="cs-fleet-checkbox-row">
-            <input type="checkbox" id="srv-rollout-canary" ${srv.rollout?.canary ? 'checked' : ''} />
-            <label for="srv-rollout-canary" style="font-size:11px;cursor:pointer;">Канареечный узел (Canary: первым получает конфиги)</label>
-          </div>
+          <div id="srv-rollout-canary-host"></div>
         </div>
       </div>
-    </div>
+  `;
 
-    <div class="cs-fleet-modal-footer">
+  modalCtrl.footerEl.innerHTML = `
       <div>
         ${!isNew && srv.id !== 'localhost' ? '<button class="cs-fleet-btn-danger" id="cs-fleet-delete-btn">Удалить</button>' : ''}
       </div>
@@ -203,8 +196,32 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
         <button class="cs-fleet-btn-secondary" id="cs-fleet-cancel-btn">Отмена</button>
         <button class="cs-fleet-btn-primary" id="cs-fleet-save-btn">${isNew ? 'Добавить узел' : 'Сохранить'}</button>
       </div>
-    </div>
   `;
+
+  activeDropdownControllers.push(
+    window.ConfigStudio!.ui!.renderCheckbox(modal.querySelector('#srv-manual-save-core-host') as HTMLElement, {
+      checked: saveCoreChecked,
+      label: 'Сохранить этот хост в общую базу SSH ядра (/api/hosts)',
+      size: 'sm',
+      onChange: (val: boolean) => { saveCoreChecked = val; }
+    }),
+    window.ConfigStudio!.ui!.renderToggle(modal.querySelector('#srv-agent-enabled-host') as HTMLElement, {
+      checked: agentEnabledChecked,
+      label: 'Подключить Remote Agent',
+      size: 'sm',
+      onChange: (checked: boolean) => {
+        agentEnabledChecked = checked;
+        const det = modal.querySelector('#srv-agent-details') as HTMLElement | null;
+        if (det) det.style.display = checked ? 'flex' : 'none';
+      }
+    }),
+    window.ConfigStudio!.ui!.renderCheckbox(modal.querySelector('#srv-rollout-canary-host') as HTMLElement, {
+      checked: canaryCheckedState,
+      label: 'Канареечный узел (Canary: первым получает конфиги)',
+      size: 'sm',
+      onChange: (val: boolean) => { canaryCheckedState = val; }
+    })
+  );
 
   // Setup Host Picker and Manual SSH Container
   const hostPickerContainer = modal.querySelector('#srv-host-picker-container') as HTMLElement;
@@ -234,7 +251,7 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
       }))
     ];
     if (window.ConfigStudio?.ui?.renderDropdown) {
-      const mCtrl = window.ConfigStudio.ui.renderDropdown(manualSecretContainer, {
+      const mCtrl = window.ConfigStudio!.ui!.renderDropdown(manualSecretContainer, {
         options: sshSecretOptions,
         value: manualSecretVal,
         placeholder: 'Выберите SSH-ключ из Vault...',
@@ -347,41 +364,21 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
       }
     };
 
-    if (window.ConfigStudio?.ui?.renderDropdown) {
-      const ctrl = window.ConfigStudio.ui.renderDropdown(hostPickerContainer, {
-        options,
-        value: srv.sshHostRef || '',
-        placeholder: 'Выберите хост из ядра...',
-        searchable: options.length > 4,
-        searchPlaceholder: 'Поиск хоста...',
-        onChange: onHostChange
-      });
-      activeDropdownControllers.push(ctrl);
-    } else {
-      hostPickerContainer.innerHTML = `
-        <select class="cs-fleet-form-select" id="srv-host-select">
-          ${options.map(o => `<option value="${escapeHtml(o.value)}" ${srv.sshHostRef === o.value ? 'selected' : ''}>${escapeHtml(o.label)} ${o.subtitle ? `— ${escapeHtml(o.subtitle)}` : ''}</option>`).join('')}
-        </select>
-      `;
-      const sel = hostPickerContainer.querySelector('#srv-host-select') as HTMLSelectElement;
-      sel.addEventListener('change', e => onHostChange((e.target as HTMLSelectElement).value));
-    }
+    const ctrl = window.ConfigStudio!.ui!.renderDropdown(hostPickerContainer, {
+      options,
+      value: srv.sshHostRef || '',
+      placeholder: 'Выберите хост из ядра...',
+      searchable: options.length > 4,
+      searchPlaceholder: 'Поиск хоста...',
+      onChange: onHostChange
+    });
+    activeDropdownControllers.push(ctrl);
 
     if (srv.sshHostRef) {
       onHostChange(srv.sshHostRef);
     }
   }
 
-  // Toggle Agent Section
-  const agentCheckbox = modal.querySelector('#srv-agent-enabled') as HTMLInputElement;
-  const agentDetails = modal.querySelector('#srv-agent-details') as HTMLElement;
-  if (agentCheckbox && agentDetails) {
-    agentCheckbox.addEventListener('change', () => {
-      agentDetails.style.display = agentCheckbox.checked ? 'flex' : 'none';
-    });
-  }
-
-  // Secret dropdown in Agent section
   const secretContainer = modal.querySelector('#srv-agent-secret-container') as HTMLElement;
   if (secretContainer) {
     const sortedSecrets = [...vaultSecrets].sort((a, b) => {
@@ -418,35 +415,20 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
       srv.connection?.agent?.secretRef ||
       (vaultSecrets.find(v => v.id === `agent:${srv.id}`) ? `agent:${srv.id}` : '');
 
-    if (window.ConfigStudio?.ui?.renderDropdown) {
-      const ctrl = window.ConfigStudio.ui.renderDropdown(secretContainer, {
-        options: secOptions,
-        value: agentSecret,
-        placeholder: 'Выберите секрет из Vault...',
-        searchable: secOptions.length > 5,
-        searchPlaceholder: 'Поиск секрета...',
-        onChange: (val: string) => {
-          srv.connection = srv.connection || {};
-          srv.connection.agent = srv.connection.agent || {};
-          srv.connection.agent.vaultSecret = val || '';
-          delete srv.connection.agent.secretRef;
-        }
-      });
-      activeDropdownControllers.push(ctrl);
-    } else {
-      secretContainer.innerHTML = `
-        <select class="cs-fleet-form-select" id="srv-agent-secret">
-          ${secOptions.map(v => `<option value="${escapeHtml(v.value)}" ${agentSecret === v.value ? 'selected' : ''}>${escapeHtml(v.label)}</option>`).join('')}
-        </select>
-      `;
-      const sel = secretContainer.querySelector('#srv-agent-secret') as HTMLSelectElement;
-      sel.addEventListener('change', e => {
+    const ctrl = window.ConfigStudio!.ui!.renderDropdown(secretContainer, {
+      options: secOptions,
+      value: agentSecret,
+      placeholder: 'Выберите секрет из Vault...',
+      searchable: secOptions.length > 5,
+      searchPlaceholder: 'Поиск секрета...',
+      onChange: (val: string) => {
         srv.connection = srv.connection || {};
         srv.connection.agent = srv.connection.agent || {};
-        srv.connection.agent.vaultSecret = (e.target as HTMLSelectElement).value || '';
+        srv.connection.agent.vaultSecret = val || '';
         delete srv.connection.agent.secretRef;
-      });
-    }
+      }
+    });
+    activeDropdownControllers.push(ctrl);
   }
 
   // Manual Agent Configuration button
@@ -481,27 +463,20 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
   }
 
   function closeModal() {
-    activeDropdownControllers.forEach(c => {
-      try {
-        c.destroy();
-      } catch (_) {}
-    });
-    activeDropdownControllers = [];
-    overlay.remove();
+    modalCtrl.close();
   }
 
-  modal.querySelector('.cs-fleet-modal-close')?.addEventListener('click', closeModal);
-  modal.querySelector('#cs-fleet-cancel-btn')?.addEventListener('click', closeModal);
+  modalCtrl.footerEl.querySelector('#cs-fleet-cancel-btn')?.addEventListener('click', closeModal);
 
   // Save action
-  modal.querySelector('#cs-fleet-save-btn')?.addEventListener('click', async () => {
+  modalCtrl.footerEl.querySelector('#cs-fleet-save-btn')?.addEventListener('click', async () => {
     const idInput = modal.querySelector('#srv-id') as HTMLInputElement;
     const nameInput = modal.querySelector('#srv-name') as HTMLInputElement;
     const groupInput = modal.querySelector('#srv-group') as HTMLInputElement;
     const tagsInput = modal.querySelector('#srv-tags') as HTMLInputElement;
-    const agentEnabled = (modal.querySelector('#srv-agent-enabled') as HTMLInputElement)?.checked || false;
+    const agentEnabled = agentEnabledChecked;
     const agentPort = parseInt((modal.querySelector('#srv-agent-port') as HTMLInputElement)?.value, 10) || 8085;
-    const canaryChecked = (modal.querySelector('#srv-rollout-canary') as HTMLInputElement)?.checked || false;
+    const canaryChecked = canaryCheckedState;
 
     if (idInput && isNew) srv.id = idInput.value.trim();
     if (nameInput) srv.name = nameInput.value.trim();
@@ -523,7 +498,7 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
       const mHost = (modal.querySelector('#srv-manual-host') as HTMLInputElement)?.value.trim();
       const mPort = parseInt((modal.querySelector('#srv-manual-port') as HTMLInputElement)?.value, 10) || 22;
       const mUser = (modal.querySelector('#srv-manual-user') as HTMLInputElement)?.value.trim() || 'root';
-      const saveCore = (modal.querySelector('#srv-manual-save-core') as HTMLInputElement)?.checked;
+      const saveCore = saveCoreChecked;
 
       if (!mHost) {
         showToast('Укажите хост или IP для SSH', 'error');
@@ -623,7 +598,7 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
   });
 
   // Delete action
-  const delBtn = modal.querySelector('#cs-fleet-delete-btn');
+  const delBtn = modalCtrl.footerEl.querySelector('#cs-fleet-delete-btn');
   if (delBtn) {
     delBtn.addEventListener('click', async () => {
       if (!confirm(`Вы действительно хотите удалить узел "${srv.name}" из servers.yaml?`)) return;
@@ -640,7 +615,4 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
       }
     });
   }
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
 }

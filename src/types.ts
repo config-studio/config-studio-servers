@@ -35,6 +35,7 @@ export interface ServerNode {
   name: string;
   group?: string;
   tags?: string[];
+  icon?: string;
   sshHostRef?: string;
   host?: string; // legacy direct field
   port?: number; // legacy direct field
@@ -106,9 +107,45 @@ export interface DropdownController {
   destroy: () => void;
 }
 
+export interface ModalController {
+  bodyEl: HTMLElement;
+  subHeaderEl: HTMLElement;
+  headerActionsEl: HTMLElement;
+  footerEl: HTMLElement;
+  setTitle: (title: string) => void;
+  setSubtitle: (subtitle?: string) => void;
+  setShowFooter: (show: boolean) => void;
+  close: () => void;
+  destroy: () => void;
+}
+
+export interface CheckboxController {
+  getChecked: () => boolean;
+  setChecked: (checked: boolean) => void;
+  setIndeterminate: (indeterminate: boolean) => void;
+  setDisabled: (disabled: boolean) => void;
+  destroy: () => void;
+}
+
+export interface ToggleController {
+  getChecked: () => boolean;
+  setChecked: (checked: boolean) => void;
+  setDisabled: (disabled: boolean) => void;
+  destroy: () => void;
+}
+
+export interface ScrollAreaController {
+  contentEl: HTMLElement;
+  destroy: () => void;
+}
+
 export interface ConfigStudioUiBridge {
-  toast?: (msg: string, type?: string) => void;
-  renderDropdown?: (container: HTMLElement, options: any) => DropdownController;
+  toast: (msg: string, type?: string) => void;
+  renderDropdown: (container: HTMLElement, options: any) => DropdownController;
+  renderCheckbox: (container: HTMLElement, options: any) => CheckboxController;
+  renderToggle: (container: HTMLElement, options: any) => ToggleController;
+  renderScrollArea: (container: HTMLElement, options?: any) => ScrollAreaController;
+  renderModal: (options: any) => ModalController;
 }
 
 export interface ConfigStudioSshBridge {

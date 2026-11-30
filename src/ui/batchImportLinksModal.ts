@@ -22,26 +22,29 @@ export function openBatchImportLinksModal(): void {
   const existingGroups = Array.from(new Set(existingServers.map(s => s.group).filter(Boolean)));
   const existingIds = new Set(existingServers.map(s => s.id));
 
-  const overlay = document.createElement('div');
-  overlay.className = 'cs-fleet-modal-overlay';
-
-  const modal = document.createElement('div');
-  modal.className = 'cs-fleet-modal-content cs-fleet-modal-lg cs-fleet-modal-fixed';
+  let conflictModeVal = 'update';
+  const controllers: Array<{ destroy?: () => void }> = [];
+  const rowCheckCtrls: Array<{ setChecked: (v: boolean) => void }> = [];
+  const cleanup = () => {
+    while (controllers.length > 0) controllers.pop()?.destroy?.();
+  };
 
   let parsedItems: (ParsedBatchAgentLink & { selected: boolean; pingStatus?: string; pingColor?: string })[] = [];
   let isImporting = false;
   let isPinging = false;
 
-  modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span style="color:var(--cs-srv-accent);">${ICONS.link}</span>
-        <span style="font-weight:700;font-size:14px;">Пакетный импорт агентов по ссылкам (Batch Link Import)</span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
+  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+    title: 'Пакетный импорт агентов по ссылкам (Batch Link Import)',
+    size: 'lg',
+    height: 'fixed',
+    allowMaximize: true,
+    showFooter: true,
+    onClose: cleanup
+  });
 
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;">
+  const modal = modalCtrl.bodyEl;
+  modal.style.cssText = 'padding:16px 20px;display:flex;flex-direction:column;gap:14px;';
+  modal.innerHTML = `
       <!-- Banner -->
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:12px 14px;font-size:12px;color:var(--cs-srv-text-primary);line-height:1.5;">
         Вставьте список ссылок подключения <code>cs-agent://...</code> (полученных после развертывания скриптом, Ansible или из консоли агентов).
@@ -98,10 +101,7 @@ export function openBatchImportLinksModal(): void {
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">При совпадении ID в инвентаре</label>
-            <select id="cs-batch-conflict-mode" class="cs-fleet-form-input">
-              <option value="update" selected>Обновить существующий узел</option>
-              <option value="unique">Создать уникальный ID (-2, -3)</option>
-            </select>
+            <div id="cs-batch-conflict-mode-host"></div>
           </div>
         </div>
       </div>
@@ -150,9 +150,9 @@ export function openBatchImportLinksModal(): void {
         </div>
         <div id="cs-batch-log-console" style="max-height:120px;overflow-y:auto;background:#0d1117;color:#c9d1d9;font-family:monospace;font-size:11px;padding:8px 10px;border-radius:6px;line-height:1.4;display:flex;flex-direction:column;gap:2px;"></div>
       </div>
-    </div>
+  `;
 
-    <div class="cs-fleet-modal-footer">
+  modalCtrl.footerEl.innerHTML = `
       <div style="font-size:11px;color:var(--cs-srv-text-muted);" id="cs-batch-footer-info">
         Готово к импорту: 0 узлов
       </div>
@@ -162,21 +162,16 @@ export function openBatchImportLinksModal(): void {
           ${ICONS.check} <span>Импортировать в флот</span>
         </button>
       </div>
-    </div>
   `;
-
-  document.body.appendChild(overlay);
-  overlay.appendChild(modal);
 
   // Close handlers
   const closeModal = () => {
     if (isImporting) {
       if (!confirm('Импорт узлов находится в процессе выполнения. Прервать закрытие?')) return;
     }
-    overlay.remove();
+    modalCtrl.close();
   };
-  modal.querySelector('.cs-fleet-modal-close')?.addEventListener('click', closeModal);
-  modal.querySelector('.cs-fleet-modal-cancel')?.addEventListener('click', closeModal);
+  modalCtrl.footerEl.querySelector('.cs-fleet-modal-cancel')?.addEventListener('click', closeModal);
 
   // Elements
   const textarea = modal.querySelector('#cs-batch-links-textarea') as HTMLTextAreaElement;
@@ -185,11 +180,25 @@ export function openBatchImportLinksModal(): void {
   const previewSection = modal.querySelector('#cs-batch-preview-section') as HTMLElement;
   const previewTbody = modal.querySelector('#cs-batch-preview-tbody') as HTMLElement;
   const selectedStatEl = modal.querySelector('#cs-batch-selected-stat') as HTMLElement;
-  const footerInfoEl = modal.querySelector('#cs-batch-footer-info') as HTMLElement;
-  const submitBtn = modal.querySelector('#cs-batch-import-submit-btn') as HTMLButtonElement;
+  const footerInfoEl = modalCtrl.footerEl.querySelector('#cs-batch-footer-info') as HTMLElement;
+  const submitBtn = modalCtrl.footerEl.querySelector('#cs-batch-import-submit-btn') as HTMLButtonElement;
   const groupInput = modal.querySelector('#cs-batch-group') as HTMLInputElement;
   const tagsInput = modal.querySelector('#cs-batch-tags') as HTMLInputElement;
-  const conflictSelect = modal.querySelector('#cs-batch-conflict-mode') as HTMLSelectElement;
+
+  controllers.push(
+    window.ConfigStudio!.ui!.renderDropdown(modal.querySelector('#cs-batch-conflict-mode-host') as HTMLElement, {
+      size: 'sm',
+      value: conflictModeVal,
+      options: [
+        { value: 'update', label: 'Обновить существующий узел' },
+        { value: 'unique', label: 'Создать уникальный ID (-2, -3)' }
+      ],
+      onChange: (val: string) => {
+        conflictModeVal = val || 'update';
+        updateParsedView();
+      }
+    })
+  );
 
   const progressSection = modal.querySelector('#cs-batch-progress-section') as HTMLElement;
   const progressBar = modal.querySelector('#cs-batch-progress-bar') as HTMLElement;
@@ -220,7 +229,7 @@ export function openBatchImportLinksModal(): void {
     }
 
     const parseResult = parseMultipleAgentConnectionLinks(rawText);
-    const conflictMode = conflictSelect.value;
+    const conflictMode = conflictModeVal;
 
     parsedItems = parseResult.items.map(item => {
       let finalId = item.nodeId;
@@ -263,6 +272,10 @@ export function openBatchImportLinksModal(): void {
   }
 
   function renderTable() {
+    while (rowCheckCtrls.length > 0) {
+      const c = rowCheckCtrls.pop() as any;
+      c?.destroy?.();
+    }
     previewTbody.innerHTML = '';
     parsedItems.forEach((item, idx) => {
       const isExisting = existingIds.has(item.nodeId);
@@ -276,7 +289,7 @@ export function openBatchImportLinksModal(): void {
 
       row.innerHTML = `
         <td style="padding:6px 8px;text-align:center;">
-          <input type="checkbox" class="cs-batch-item-check" data-idx="${idx}" ${item.selected ? 'checked' : ''} />
+          <div class="cs-batch-item-check-host" style="display:inline-flex;justify-content:center;"></div>
         </td>
         <td style="padding:6px 8px;font-weight:600;color:var(--cs-srv-text-primary);">
           <input type="text" class="cs-fleet-form-input cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" style="padding:2px 4px;font-size:11px;width:110px;" />
@@ -301,14 +314,18 @@ export function openBatchImportLinksModal(): void {
         </td>
       `;
 
-      // Checkbox handler
-      const chk = row.querySelector('.cs-batch-item-check') as HTMLInputElement;
-      chk.addEventListener('change', () => {
-        parsedItems[idx].selected = chk.checked;
-        updateSubmitState();
+      const chkHost = row.querySelector('.cs-batch-item-check-host') as HTMLElement;
+      const chkCtrl = window.ConfigStudio!.ui!.renderCheckbox(chkHost, {
+        size: 'sm',
+        checked: item.selected,
+        onChange: (checked: boolean) => {
+          parsedItems[idx].selected = checked;
+          updateSubmitState();
+        }
       });
+      rowCheckCtrls.push(chkCtrl);
+      controllers.push(chkCtrl);
 
-      // Name edit handler
       const nameInput = row.querySelector('.cs-batch-item-name') as HTMLInputElement;
       nameInput.addEventListener('input', () => {
         parsedItems[idx].nodeName = nameInput.value.trim() || parsedItems[idx].nodeId;
@@ -329,7 +346,7 @@ export function openBatchImportLinksModal(): void {
   // Ping handler
   async function pingItem(idx: number) {
     const item = parsedItems[idx];
-    const cell = modal.querySelector(`#cs-batch-ping-cell-${idx}`);
+    const cell = modal.querySelector(`#cs-batch-ping-cell-${idx}`) as HTMLElement | null;
     if (cell) {
       cell.innerHTML = '<span style="color:var(--cs-srv-accent);">⌛ Тест...</span>';
     }
@@ -403,10 +420,6 @@ export function openBatchImportLinksModal(): void {
   });
 
   textarea.addEventListener('input', () => {
-    updateParsedView();
-  });
-
-  conflictSelect.addEventListener('change', () => {
     updateParsedView();
   });
 
@@ -521,7 +534,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
 
     // Reload fleet store to update UI cards immediately
     try {
-      await fleet.loadServers();
+      await (typeof (fleet as any).loadServers === 'function' ? (fleet as any).loadServers() : fleet.loadAndSyncServers());
     } catch (_) {}
 
     showToast(`Импортировано ${successCount} агентов в флот!`, successCount > 0 ? 'success' : 'error');

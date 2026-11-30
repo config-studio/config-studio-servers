@@ -85,24 +85,24 @@ export async function openManualAgentModal(
     }
   }
 
-  const overlay = document.createElement('div');
-  overlay.className = 'cs-fleet-modal-overlay';
+  let isHttpsChecked = Boolean(initialHttps);
+  let httpsToggleCtrl: any = null;
 
-  const modal = document.createElement('div');
-  modal.className = 'cs-fleet-modal-content cs-fleet-modal-lg';
+  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+    title: isNew ? 'Ручная настройка Remote Agent' : `Ручная настройка Remote Agent — ${srv.name || srv.id}`,
+    size: 'lg',
+    height: 'auto',
+    allowMaximize: true,
+    showFooter: true,
+    footerJustify: 'end',
+    onClose: () => {
+      try { httpsToggleCtrl?.destroy(); } catch (_) {}
+    }
+  });
 
+  const modal = modalCtrl.bodyEl;
+  modal.style.cssText = 'padding:16px 20px;display:flex;flex-direction:column;gap:14px;';
   modal.innerHTML = `
-    <div class="cs-fleet-modal-header">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span>${ICONS.agent}</span>
-        <span style="font-weight:700;font-size:14px;">
-          ${isNew ? 'Ручная настройка Remote Agent' : `Ручная настройка Remote Agent — ${escapeHtml(srv.name || srv.id)}`}
-        </span>
-      </div>
-      <button class="cs-fleet-modal-close">${ICONS.close}</button>
-    </div>
-
-    <div class="cs-fleet-modal-body" style="padding:16px 20px;display:flex;flex-direction:column;gap:14px;">
       <!-- Quick Import / Export Card (VLESS / Hysteria style URL) -->
       <div style="background:linear-gradient(135deg, rgba(56,189,248,0.08), rgba(99,102,241,0.08));border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:12px 14px;">
         <div style="font-size:12px;font-weight:600;margin-bottom:8px;color:var(--cs-srv-text-primary);display:flex;align-items:center;justify-content:space-between;">
@@ -173,10 +173,7 @@ export async function openManualAgentModal(
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Протокол</label>
-            <div class="cs-fleet-checkbox-row" style="margin-top:6px;margin-bottom:0;">
-              <input type="checkbox" id="cs-manual-https" ${initialHttps ? 'checked' : ''} />
-              <label for="cs-manual-https" style="font-size:11.5px;cursor:pointer;">HTTPS (TLS)</label>
-            </div>
+            <div id="cs-manual-https-host" style="margin-top:6px;"></div>
           </div>
         </div>
 
@@ -246,25 +243,22 @@ export async function openManualAgentModal(
           <span>⚡ Проверить подключение</span>
         </button>
       </div>
-    </div>
+  `;
 
-    <div class="cs-fleet-modal-footer">
-      <div></div>
-      <div style="display:flex;gap:8px;">
+  modalCtrl.footerEl.innerHTML = `
+      <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
         <button class="cs-fleet-btn-secondary" id="cs-manual-cancel-btn">Отмена</button>
         <button class="cs-fleet-btn-primary" id="cs-manual-save-btn" style="display:inline-flex;align-items:center;gap:6px;">
           <span>💾 Сохранить и привязать к Vault</span>
         </button>
       </div>
-    </div>
   `;
 
   function closeModal() {
-    overlay.remove();
+    modalCtrl.close();
   }
 
-  modal.querySelector('.cs-fleet-modal-close')?.addEventListener('click', closeModal);
-  modal.querySelector('#cs-manual-cancel-btn')?.addEventListener('click', closeModal);
+  modalCtrl.footerEl.querySelector('#cs-manual-cancel-btn')?.addEventListener('click', closeModal);
 
   modal.querySelector('#cs-manual-switch-to-batch-btn')?.addEventListener('click', () => {
     closeModal();
@@ -281,7 +275,15 @@ export async function openManualAgentModal(
   const nodeNameInput = modal.querySelector('#cs-manual-node-name') as HTMLInputElement;
   const hostInput = modal.querySelector('#cs-manual-host') as HTMLInputElement;
   const portInput = modal.querySelector('#cs-manual-port') as HTMLInputElement;
-  const httpsCheckbox = modal.querySelector('#cs-manual-https') as HTMLInputElement;
+  httpsToggleCtrl = window.ConfigStudio!.ui!.renderToggle(modal.querySelector('#cs-manual-https-host') as HTMLElement, {
+    checked: isHttpsChecked,
+    label: 'HTTPS (TLS)',
+    size: 'sm',
+    onChange: (checked: boolean) => {
+      isHttpsChecked = checked;
+      updateLivePreviews();
+    }
+  });
   const rootsInput = modal.querySelector('#cs-manual-roots') as HTMLInputElement;
   const urlHintEl = modal.querySelector('#cs-manual-url-hint') as HTMLElement;
   const keyIdInput = modal.querySelector('#cs-manual-key-id') as HTMLInputElement;
@@ -294,11 +296,11 @@ export async function openManualAgentModal(
   const genSecretBtn = modal.querySelector('#cs-manual-gen-secret-btn') as HTMLButtonElement;
   const testBtn = modal.querySelector('#cs-manual-test-btn') as HTMLButtonElement;
   const testStatusEl = modal.querySelector('#cs-manual-test-status') as HTMLElement;
-  const saveBtn = modal.querySelector('#cs-manual-save-btn') as HTMLButtonElement;
+  const saveBtn = modalCtrl.footerEl.querySelector('#cs-manual-save-btn') as HTMLButtonElement;
 
   // Live URL and Vault preview updates
   function updateLivePreviews() {
-    const isHttps = httpsCheckbox.checked;
+    const isHttps = isHttpsChecked;
     const proto = isHttps ? 'https' : 'http';
     const host = hostInput.value.trim() || '127.0.0.1';
     const port = portInput.value.trim() || '8085';
@@ -333,7 +335,8 @@ export async function openManualAgentModal(
       const parsed = parseAgentConnectionLink(raw);
       hostInput.value = parsed.host;
       portInput.value = String(parsed.port);
-      httpsCheckbox.checked = parsed.tls;
+      isHttpsChecked = Boolean(parsed.tls);
+      httpsToggleCtrl?.setChecked(isHttpsChecked);
       keyIdInput.value = parsed.keyId;
       totpSecretInput.value = parsed.secret;
 
@@ -378,7 +381,7 @@ export async function openManualAgentModal(
   copyLinkBtn.addEventListener('click', async () => {
     const host = hostInput.value.trim() || '127.0.0.1';
     const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
-    const isHttps = httpsCheckbox.checked;
+    const isHttps = isHttpsChecked;
     const keyId = keyIdInput.value.trim() || generateRandomKeyId('cs_key');
     const secret = cleanBase32(totpSecretInput.value) || 'JBSWY3DPEHPK3PXP';
     const rawRoots = rootsInput.value.split(',').map(r => r.trim()).filter(Boolean);
@@ -416,7 +419,6 @@ export async function openManualAgentModal(
 
   hostInput.addEventListener('input', updateLivePreviews);
   portInput.addEventListener('input', updateLivePreviews);
-  httpsCheckbox.addEventListener('change', updateLivePreviews);
   rootsInput.addEventListener('input', updateLivePreviews);
   nodeIdInput?.addEventListener('input', updateLivePreviews);
   totpSecretInput.addEventListener('input', updateLivePreviews);
@@ -453,7 +455,7 @@ export async function openManualAgentModal(
   testBtn.addEventListener('click', async () => {
     const host = hostInput.value.trim();
     const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
-    const isHttps = httpsCheckbox.checked;
+    const isHttps = isHttpsChecked;
     const keyId = keyIdInput.value.trim();
     const secret = cleanBase32(totpSecretInput.value);
 
@@ -549,7 +551,7 @@ export async function openManualAgentModal(
     }
 
     const vaultSecretId = vaultIdInput.value.trim() || `agent:${sanitizedId}`;
-    const isHttps = httpsCheckbox.checked;
+    const isHttps = isHttpsChecked;
     const agentUrl = `${isHttps ? 'https' : 'http'}://${host}:${port}`;
     const roots = rootsInput.value.split(',').map(r => r.trim()).filter(Boolean);
 
@@ -608,7 +610,4 @@ export async function openManualAgentModal(
       saveBtn.innerHTML = `<span>💾 Сохранить и привязать к Vault</span>`;
     }
   });
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
 }
