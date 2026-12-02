@@ -48,9 +48,7 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
         <button type="button" id="cs-btn-create-tok" class="cs-fleet-btn-primary" style="align-self:flex-start;padding:6px 12px;font-size:11px;">Сгенерировать токен</button>
       </div>
 
-      <div id="cs-tokens-list" style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;">
-        <div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">⏳ Загрузка списка токенов...</div>
-      </div>
+      <div id="cs-tokens-list-host"></div>
   `;
 
   modalCtrl.footerEl.innerHTML = `
@@ -77,11 +75,23 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
   const closeModal = () => modalCtrl.close();
   modalCtrl.footerEl.querySelectorAll('.cs-fleet-modal-close').forEach(b => b.addEventListener('click', closeModal));
 
-  const listContainer = modal.querySelector('#cs-tokens-list') as HTMLElement;
+  const listHost = modal.querySelector('#cs-tokens-list-host') as HTMLElement;
+  let errorText = '';
+  const tokensListCtrl = window.ConfigStudio!.ui!.renderList(listHost, {
+    variant: 'cards',
+    dense: true,
+    scrollable: true,
+    maxHeight: '220px',
+    loading: true,
+    loadingText: 'Загрузка списка токенов...',
+    emptyTitle: 'Нет созданных токенов мониторинга',
+    items: []
+  });
+  controllers.push(tokensListCtrl);
 
   async function loadTokens() {
-    listContainer.innerHTML =
-      '<div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">⏳ Загрузка списка токенов...</div>';
+    errorText = '';
+    tokensListCtrl.update({ loading: true, emptyTitle: 'Нет созданных токенов мониторинга' });
     try {
       const token = await getAgentAuthToken(server);
       const res = await fetch(`/api/remote-proxy/api/tokens`, {
@@ -97,62 +107,60 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
         const data = await res.json();
         renderTokens(data.tokens || []);
       } else {
-        listContainer.innerHTML = `<div style="color:#f87171;font-size:12px;">Не удалось загрузить токены: HTTP ${res.status}</div>`;
+        errorText = `Не удалось загрузить токены: HTTP ${res.status}`;
+        tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
       }
     } catch (e: any) {
-      listContainer.innerHTML = `<div style="color:#f87171;font-size:12px;">Ошибка связи: ${e.message}</div>`;
+      errorText = `Ошибка связи: ${e.message}`;
+      tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
     }
   }
 
   function renderTokens(tokens: any[]) {
-    if (tokens.length === 0) {
-      listContainer.innerHTML =
-        '<div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">Нет созданных токенов мониторинга</div>';
-      return;
-    }
-    listContainer.innerHTML = '';
-    tokens.forEach(tok => {
-      const item = document.createElement('div');
-      item.style.cssText =
-        'padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid #30363d;border-radius:8px;display:flex;justify-content:space-between;align-items:center;font-size:12px;';
-      item.innerHTML = `
-        <div style="min-width:0;display:flex;flex-direction:column;gap:2px;">
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-weight:600;color:#e6edf3;">${escapeHtml(tok.id)}</span>
-            <span class="cs-remote-badge ro">${escapeHtml((tok.topics || []).join(', '))}</span>
-          </div>
-          <div style="font-family:monospace;font-size:11px;color:#8b949e;">${escapeHtml(tok.token)}</div>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <button class="cs-copy-tok cs-fleet-btn-secondary" style="padding:3px 8px;font-size:11px;">Копировать</button>
-          <button class="cs-del-tok cs-fleet-btn-danger" style="padding:3px 8px;font-size:11px;">Удалить</button>
-        </div>
-      `;
-
-      (item.querySelector('.cs-copy-tok') as HTMLButtonElement).onclick = () => {
-        if (navigator.clipboard?.writeText) {
-          navigator.clipboard.writeText(tok.token);
-          showToast('Токен скопирован в буфер обмена!', 'success');
-        } else {
-          prompt('Скопируйте токен:', tok.token);
-        }
-      };
-
-      (item.querySelector('.cs-del-tok') as HTMLButtonElement).onclick = async () => {
-        if (!confirm(`Удалить токен ${tok.id}?`)) return;
-        const token = await getAgentAuthToken(server);
-        await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
-          method: 'DELETE',
-          headers: {
-            'X-ConfigStudio-Web': '1',
-            Authorization: `Bearer ${token}`,
-            'X-Remote-Target': agentUrl
+    tokensListCtrl.update({
+      loading: false,
+      emptyTitle: errorText || 'Нет созданных токенов мониторинга',
+      items: tokens.map(tok => ({
+        id: tok.id,
+        title: tok.id,
+        badges: (tok.topics || []).length > 0
+          ? [{ text: (tok.topics || []).join(', '), variant: 'info' as const, size: 'xs' as const }]
+          : undefined,
+        subtitleHtml: `<span style="font-family:monospace;">${escapeHtml(tok.token)}</span>`,
+        actions: [
+          {
+            label: 'Копировать',
+            variant: 'secondary' as const,
+            size: 'xs' as const,
+            onClick: () => {
+              if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(tok.token);
+                showToast('Токен скопирован в буфер обмена!', 'success');
+              } else {
+                prompt('Скопируйте токен:', tok.token);
+              }
+            }
+          },
+          {
+            label: 'Удалить',
+            variant: 'danger' as const,
+            size: 'xs' as const,
+            onClick: async () => {
+              if (!confirm(`Удалить токен ${tok.id}?`)) return;
+              const token = await getAgentAuthToken(server);
+              await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
+                method: 'DELETE',
+                headers: {
+                  'X-ConfigStudio-Web': '1',
+                  Authorization: `Bearer ${token}`,
+                  'X-Remote-Target': agentUrl
+                }
+              });
+              loadTokens();
+            }
           }
-        });
-        loadTokens();
-      };
-
-      listContainer.appendChild(item);
+        ]
+      }))
     });
   }
 

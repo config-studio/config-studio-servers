@@ -13,6 +13,7 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
   let useSudoChecked = true;
   let sudoToggleCtrl: any = null;
   let serviceTypeDropdown: DropdownController | null = null;
+  let termScrollCtrl: any = null;
 
   const modalCtrl = window.ConfigStudio!.ui!.renderModal({
     title: isUpgrade
@@ -26,6 +27,7 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
     onClose: () => {
       try { serviceTypeDropdown?.destroy(); } catch (_) {}
       try { sudoToggleCtrl?.destroy(); } catch (_) {}
+      try { termScrollCtrl?.destroy(); } catch (_) {}
     }
   });
 
@@ -71,11 +73,7 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
       </div>
 
       <!-- Terminal Logs Window -->
-      <div id="cs-install-terminal" style="background:var(--cs-srv-bg-base);border:1px solid var(--cs-srv-border);border-radius:8px;padding:12px;font-family:monospace;font-size:11px;min-height:160px;max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;color:var(--cs-srv-accent);">
-        <div style="color:var(--cs-srv-text-muted);">${
-          isUpgrade ? '[Готов к обновлению] Нажмите «Обновить агент»...' : '[Готов к установке] Нажмите «Начать установку»...'
-        }</div>
-      </div>
+      <div id="cs-install-terminal-host" style="background:var(--cs-srv-bg-base);border:1px solid var(--cs-srv-border);border-radius:8px;"></div>
   `;
 
   modalCtrl.footerEl.innerHTML = `
@@ -121,7 +119,17 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
   });
 
   const runBtn = modalCtrl.footerEl.querySelector('#cs-install-run-btn') as HTMLButtonElement;
-  const termEl = modal.querySelector('#cs-install-terminal') as HTMLElement;
+  const termHost = modal.querySelector('#cs-install-terminal-host') as HTMLElement;
+  termScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(termHost, {
+    orientation: 'vertical',
+    minHeight: '160px',
+    maxHeight: '220px'
+  });
+  const termEl = termScrollCtrl.contentEl as HTMLElement;
+  termEl.style.cssText = 'padding:12px;font-family:monospace;font-size:11px;display:flex;flex-direction:column;gap:4px;color:var(--cs-srv-accent);';
+  termEl.innerHTML = `<div style="color:var(--cs-srv-text-muted);">${
+    isUpgrade ? '[Готов к обновлению] Нажмите «Обновить агент»...' : '[Готов к установке] Нажмите «Начать установку»...'
+  }</div>`;
   const portInput = modal.querySelector('#cs-install-port') as HTMLInputElement;
 
   runBtn?.addEventListener('click', async () => {

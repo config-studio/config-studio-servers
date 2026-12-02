@@ -146,6 +146,8 @@ export interface ConfigStudioUiBridge {
   renderToggle: (container: HTMLElement, options: any) => ToggleController;
   renderScrollArea: (container: HTMLElement, options?: any) => ScrollAreaController;
   renderModal: (options: any) => ModalController;
+  renderTable: (container: HTMLElement, options: any) => any;
+  renderList: (container: HTMLElement, options: any) => any;
 }
 
 export interface ConfigStudioSshBridge {

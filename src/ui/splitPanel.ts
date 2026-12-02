@@ -23,6 +23,7 @@ export function registerSidebarPanel(): void {
     order: 3,
     render: (container: HTMLElement) => {
       (container as any)._csUnsub?.();
+      (container as any)._csScrollCtrl?.destroy?.();
       container.innerHTML = '';
       const panel = document.createElement('div');
       panel.className = 'cs-fleet-sidebar-container';
@@ -40,7 +41,7 @@ export function registerSidebarPanel(): void {
             <button class="cs-fleet-add-btn" id="cs-fleet-sidebar-add-btn">${ICONS.plus} <span>Добавить</span></button>
           </div>
         </div>
-        <div class="cs-fleet-sidebar-body" id="cs-fleet-sidebar-list"></div>
+        <div class="flex-1 min-h-0" id="cs-fleet-sidebar-scroll-host"></div>
       `;
 
       panel.querySelector('#cs-fleet-sidebar-import-links-btn')?.addEventListener('click', () => {
@@ -55,7 +56,14 @@ export function registerSidebarPanel(): void {
         openEditModal(null);
       });
 
-      const listEl = panel.querySelector('#cs-fleet-sidebar-list') as HTMLElement;
+      const scrollHost = panel.querySelector('#cs-fleet-sidebar-scroll-host') as HTMLElement;
+      const scrollCtrl = window.ConfigStudio?.ui?.renderScrollArea?.(scrollHost, {
+        orientation: 'vertical',
+        fillHeight: true
+      });
+      (container as any)._csScrollCtrl = scrollCtrl;
+      const listEl = scrollCtrl ? scrollCtrl.contentEl : scrollHost;
+      listEl.className = 'cs-fleet-sidebar-body';
 
       function updateCards() {
         listEl.innerHTML = '';

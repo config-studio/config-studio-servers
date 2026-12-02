@@ -730,7 +730,6 @@ var ConfigStudioServersPlugin = (() => {
     const existingIds = new Set(existingServers.map((s) => s.id));
     let conflictModeVal = "update";
     const controllers = [];
-    const rowCheckCtrls = [];
     const cleanup = () => {
       while (controllers.length > 0) controllers.pop()?.destroy?.();
     };
@@ -824,22 +823,7 @@ var ConfigStudioServersPlugin = (() => {
           </div>
         </div>
 
-        <div style="border:1px solid var(--cs-srv-border);border-radius:8px;max-height:230px;overflow-y:auto;background:var(--cs-srv-bg-base);">
-          <table style="width:100%;border-collapse:collapse;font-size:11px;text-align:left;">
-            <thead>
-              <tr style="background:var(--cs-srv-bg-subtle);border-bottom:1px solid var(--cs-srv-border);color:var(--cs-srv-text-muted);">
-                <th style="padding:6px 8px;width:28px;text-align:center;">\u2713</th>
-                <th style="padding:6px 8px;">\u0418\u043C\u044F \u0443\u0437\u043B\u0430</th>
-                <th style="padding:6px 8px;">ID \u0443\u0437\u043B\u0430</th>
-                <th style="padding:6px 8px;">\u0410\u0434\u0440\u0435\u0441 \u0445\u043E\u0441\u0442\u0430</th>
-                <th style="padding:6px 8px;">\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u043F\u0430\u043F\u043A\u0438 (Roots)</th>
-                <th style="padding:6px 8px;">\u041A\u043B\u044E\u0447 / TOTP</th>
-                <th style="padding:6px 8px;width:110px;">\u0421\u0442\u0430\u0442\u0443\u0441 \u0441\u0432\u044F\u0437\u0438</th>
-              </tr>
-            </thead>
-            <tbody id="cs-batch-preview-tbody"></tbody>
-          </table>
-        </div>
+        <div id="cs-batch-preview-table-host"></div>
       </div>
 
       <!-- Execution Progress & Live Log -->
@@ -851,7 +835,7 @@ var ConfigStudioServersPlugin = (() => {
         <div style="width:100%;height:6px;background:var(--cs-srv-bg-subtle);border-radius:3px;overflow:hidden;border:1px solid var(--cs-srv-border);">
           <div id="cs-batch-progress-bar" style="height:100%;width:0%;background:var(--cs-srv-accent);transition:width 0.2s ease;"></div>
         </div>
-        <div id="cs-batch-log-console" style="max-height:120px;overflow-y:auto;background:#0d1117;color:#c9d1d9;font-family:monospace;font-size:11px;padding:8px 10px;border-radius:6px;line-height:1.4;display:flex;flex-direction:column;gap:2px;"></div>
+        <div id="cs-batch-log-console-host" style="background:#0d1117;border-radius:6px;"></div>
       </div>
   `;
     modalCtrl.footerEl.innerHTML = `
@@ -876,7 +860,7 @@ var ConfigStudioServersPlugin = (() => {
     const summaryEl = modal.querySelector("#cs-batch-parse-summary");
     const badgeEl = modal.querySelector("#cs-batch-count-badge");
     const previewSection = modal.querySelector("#cs-batch-preview-section");
-    const previewTbody = modal.querySelector("#cs-batch-preview-tbody");
+    const previewTableHost = modal.querySelector("#cs-batch-preview-table-host");
     const selectedStatEl = modal.querySelector("#cs-batch-selected-stat");
     const footerInfoEl = modalCtrl.footerEl.querySelector("#cs-batch-footer-info");
     const submitBtn = modalCtrl.footerEl.querySelector("#cs-batch-import-submit-btn");
@@ -900,7 +884,13 @@ var ConfigStudioServersPlugin = (() => {
     const progressBar = modal.querySelector("#cs-batch-progress-bar");
     const progressPercent = modal.querySelector("#cs-batch-progress-percent");
     const progressLabel = modal.querySelector("#cs-batch-progress-label");
-    const logConsole = modal.querySelector("#cs-batch-log-console");
+    const logScrollCtrl = window.ConfigStudio.ui.renderScrollArea(
+      modal.querySelector("#cs-batch-log-console-host"),
+      { orientation: "vertical", maxHeight: "120px" }
+    );
+    controllers.push(logScrollCtrl);
+    const logConsole = logScrollCtrl.contentEl;
+    logConsole.style.cssText = "color:#c9d1d9;font-family:monospace;font-size:11px;padding:8px 10px;line-height:1.4;display:flex;flex-direction:column;gap:2px;";
     function addLog(msg, color = "#c9d1d9") {
       const time = (/* @__PURE__ */ new Date()).toLocaleTimeString();
       const line = document.createElement("div");
@@ -958,60 +948,92 @@ var ConfigStudioServersPlugin = (() => {
       renderTable();
       updateSubmitState();
     }
-    function renderTable() {
-      while (rowCheckCtrls.length > 0) {
-        const c = rowCheckCtrls.pop();
-        c?.destroy?.();
-      }
-      previewTbody.innerHTML = "";
-      parsedItems.forEach((item, idx) => {
-        const isExisting = existingIds.has(item.nodeId);
-        const row = document.createElement("tr");
-        row.style.borderBottom = "1px solid var(--cs-srv-border)";
-        const rootsDisplay = item.roots && item.roots.length > 0 ? item.roots.join(", ") : "/";
-        const conflictBadge = isExisting ? `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#f59e0b22;color:#f59e0b;font-weight:600;margin-left:4px;">\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435</span>` : `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#10b98122;color:#10b981;font-weight:600;margin-left:4px;">\u043D\u043E\u0432\u044B\u0439</span>`;
-        row.innerHTML = `
-        <td style="padding:6px 8px;text-align:center;">
-          <div class="cs-batch-item-check-host" style="display:inline-flex;justify-content:center;"></div>
-        </td>
-        <td style="padding:6px 8px;font-weight:600;color:var(--cs-srv-text-primary);">
-          <input type="text" class="cs-fleet-form-input cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" style="padding:2px 4px;font-size:11px;width:110px;" />
-        </td>
-        <td style="padding:6px 8px;font-family:monospace;color:var(--cs-srv-accent);">
-          <span style="font-weight:600;">${escapeHtml(item.nodeId)}</span>
-          ${conflictBadge}
-        </td>
-        <td style="padding:6px 8px;font-family:monospace;">
-          ${escapeHtml(item.host)}:${item.port}
-          ${item.tls ? '<span style="color:#10b981;font-size:9px;font-weight:700;">TLS</span>' : ""}
-        </td>
-        <td style="padding:6px 8px;font-size:10px;color:var(--cs-srv-text-muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(rootsDisplay)}">
-          ${escapeHtml(rootsDisplay)}
-        </td>
-        <td style="padding:6px 8px;font-family:monospace;font-size:10px;">
-          <span title="${escapeHtml(item.keyId)}">${escapeHtml(item.keyId.slice(0, 10))}...</span>
-          <span style="color:var(--cs-srv-text-muted);">/ \u2022\u2022\u2022\u2022\u2022</span>
-        </td>
-        <td style="padding:6px 8px;font-weight:600;font-size:10px;color:${item.pingColor || "var(--cs-srv-text-muted)"};" id="cs-batch-ping-cell-${idx}">
-          ${escapeHtml(item.pingStatus || "\u041D\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E")}
-        </td>
-      `;
-        const chkHost = row.querySelector(".cs-batch-item-check-host");
-        const chkCtrl = window.ConfigStudio.ui.renderCheckbox(chkHost, {
-          size: "sm",
-          checked: item.selected,
-          onChange: (checked) => {
-            parsedItems[idx].selected = checked;
-            updateSubmitState();
+    const previewTableCtrl = window.ConfigStudio.ui.renderTable(previewTableHost, {
+      dense: true,
+      selectable: true,
+      maxHeight: "230px",
+      rowKey: (_item, idx) => String(idx),
+      emptyTitle: "\u0421\u0441\u044B\u043B\u043A\u0438 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B",
+      onSelectionChange: (keys) => {
+        const selectedSet = new Set(keys.map(String));
+        parsedItems.forEach((item, idx) => {
+          item.selected = selectedSet.has(String(idx));
+        });
+        updateSubmitState();
+      },
+      afterRender: (rootEl) => {
+        rootEl.querySelectorAll(".cs-batch-item-name").forEach((inp) => {
+          const inputEl = inp;
+          inputEl.oninput = () => {
+            const idx = Number(inputEl.getAttribute("data-idx"));
+            if (parsedItems[idx]) {
+              parsedItems[idx].nodeName = inputEl.value.trim() || parsedItems[idx].nodeId;
+            }
+          };
+        });
+      },
+      columns: [
+        {
+          key: "nodeName",
+          label: "\u0418\u043C\u044F \u0443\u0437\u043B\u0430",
+          render: (item, idx) => ({
+            html: `<input type="text" class="cs-fleet-form-input cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" style="padding:2px 6px;font-size:11px;width:120px;" />`
+          })
+        },
+        {
+          key: "nodeId",
+          label: "ID \u0443\u0437\u043B\u0430",
+          render: (item) => {
+            const isExisting = existingIds.has(item.nodeId);
+            const conflictBadge = isExisting ? `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#f59e0b22;color:#f59e0b;font-weight:600;margin-left:4px;">\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435</span>` : `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#10b98122;color:#10b981;font-weight:600;margin-left:4px;">\u043D\u043E\u0432\u044B\u0439</span>`;
+            return {
+              html: `<span style="font-family:monospace;font-weight:600;color:var(--cs-srv-accent);">${escapeHtml(item.nodeId)}</span>${conflictBadge}`
+            };
           }
-        });
-        rowCheckCtrls.push(chkCtrl);
-        controllers.push(chkCtrl);
-        const nameInput = row.querySelector(".cs-batch-item-name");
-        nameInput.addEventListener("input", () => {
-          parsedItems[idx].nodeName = nameInput.value.trim() || parsedItems[idx].nodeId;
-        });
-        previewTbody.appendChild(row);
+        },
+        {
+          key: "host",
+          label: "\u0410\u0434\u0440\u0435\u0441 \u0445\u043E\u0441\u0442\u0430",
+          render: (item) => ({
+            html: `<span style="font-family:monospace;">${escapeHtml(item.host)}:${item.port}${item.tls ? ' <span style="color:#10b981;font-size:9px;font-weight:700;">TLS</span>' : ""}</span>`
+          })
+        },
+        {
+          key: "roots",
+          label: "\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u043F\u0430\u043F\u043A\u0438 (Roots)",
+          hideBelow: "sm",
+          render: (item) => {
+            const rootsDisplay = item.roots && item.roots.length > 0 ? item.roots.join(", ") : "/";
+            return {
+              html: `<span style="font-size:10px;color:var(--cs-srv-text-muted);display:inline-block;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(rootsDisplay)}">${escapeHtml(rootsDisplay)}</span>`
+            };
+          }
+        },
+        {
+          key: "keyId",
+          label: "\u041A\u043B\u044E\u0447 / TOTP",
+          hideBelow: "md",
+          render: (item) => ({
+            html: `<span style="font-family:monospace;font-size:10px;" title="${escapeHtml(item.keyId)}">${escapeHtml(item.keyId.slice(0, 10))}... <span style="color:var(--cs-srv-text-muted);">/ \u2022\u2022\u2022\u2022\u2022</span></span>`
+          })
+        },
+        {
+          key: "pingStatus",
+          label: "\u0421\u0442\u0430\u0442\u0443\u0441 \u0441\u0432\u044F\u0437\u0438",
+          width: "125px",
+          render: (item) => ({
+            html: `<span style="font-weight:600;font-size:10px;color:${item.pingColor || "var(--cs-srv-text-muted)"};">${escapeHtml(item.pingStatus || "\u041D\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E")}</span>`
+          })
+        }
+      ],
+      data: [],
+      selectedKeys: []
+    });
+    controllers.push(previewTableCtrl);
+    function renderTable() {
+      previewTableCtrl.update({
+        data: [...parsedItems],
+        selectedKeys: parsedItems.map((item, idx) => item.selected ? String(idx) : "").filter(Boolean)
       });
     }
     function updateSubmitState() {
@@ -1023,10 +1045,9 @@ var ConfigStudioServersPlugin = (() => {
     }
     async function pingItem(idx) {
       const item = parsedItems[idx];
-      const cell = modal.querySelector(`#cs-batch-ping-cell-${idx}`);
-      if (cell) {
-        cell.innerHTML = '<span style="color:var(--cs-srv-accent);">\u231B \u0422\u0435\u0441\u0442...</span>';
-      }
+      item.pingStatus = "\u231B \u0422\u0435\u0441\u0442...";
+      item.pingColor = "var(--cs-srv-accent)";
+      renderTable();
       const start = performance.now();
       try {
         const otp = await generateTOTPWebCrypto(item.secret);
@@ -1059,10 +1080,7 @@ var ConfigStudioServersPlugin = (() => {
         item.pingStatus = `\u2715 ${err.message || "\u0421\u0431\u043E\u0439"}`;
         item.pingColor = "#ef4444";
       }
-      if (cell) {
-        cell.style.color = item.pingColor;
-        cell.textContent = item.pingStatus;
-      }
+      renderTable();
     }
     modal.querySelector("#cs-batch-btn-ping-all")?.addEventListener("click", async () => {
       if (isPinging) return;
@@ -1899,6 +1917,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     let useSudoChecked = true;
     let sudoToggleCtrl = null;
     let serviceTypeDropdown = null;
+    let termScrollCtrl = null;
     const modalCtrl = window.ConfigStudio.ui.renderModal({
       title: isUpgrade ? `1-Click \u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 Remote Agent \u043D\u0430 ${srv.name}` : `1-Click \u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 Remote Agent \u043D\u0430 ${srv.name}`,
       size: "lg",
@@ -1913,6 +1932,10 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         }
         try {
           sudoToggleCtrl?.destroy();
+        } catch (_) {
+        }
+        try {
+          termScrollCtrl?.destroy();
         } catch (_) {
         }
       }
@@ -1955,9 +1978,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       </div>
 
       <!-- Terminal Logs Window -->
-      <div id="cs-install-terminal" style="background:var(--cs-srv-bg-base);border:1px solid var(--cs-srv-border);border-radius:8px;padding:12px;font-family:monospace;font-size:11px;min-height:160px;max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;color:var(--cs-srv-accent);">
-        <div style="color:var(--cs-srv-text-muted);">${isUpgrade ? "[\u0413\u043E\u0442\u043E\u0432 \u043A \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044E] \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442\xBB..." : "[\u0413\u043E\u0442\u043E\u0432 \u043A \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0435] \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443\xBB..."}</div>
-      </div>
+      <div id="cs-install-terminal-host" style="background:var(--cs-srv-bg-base);border:1px solid var(--cs-srv-border);border-radius:8px;"></div>
   `;
     modalCtrl.footerEl.innerHTML = `
     <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
@@ -1998,7 +2019,15 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       openManualAgentModal(srv);
     });
     const runBtn = modalCtrl.footerEl.querySelector("#cs-install-run-btn");
-    const termEl = modal.querySelector("#cs-install-terminal");
+    const termHost = modal.querySelector("#cs-install-terminal-host");
+    termScrollCtrl = window.ConfigStudio.ui.renderScrollArea(termHost, {
+      orientation: "vertical",
+      minHeight: "160px",
+      maxHeight: "220px"
+    });
+    const termEl = termScrollCtrl.contentEl;
+    termEl.style.cssText = "padding:12px;font-family:monospace;font-size:11px;display:flex;flex-direction:column;gap:4px;color:var(--cs-srv-accent);";
+    termEl.innerHTML = `<div style="color:var(--cs-srv-text-muted);">${isUpgrade ? "[\u0413\u043E\u0442\u043E\u0432 \u043A \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044E] \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442\xBB..." : "[\u0413\u043E\u0442\u043E\u0432 \u043A \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0435] \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443\xBB..."}</div>`;
     const portInput = modal.querySelector("#cs-install-port");
     runBtn?.addEventListener("click", async () => {
       const customPort = parseInt(portInput.value, 10) || 8085;
@@ -2847,8 +2876,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       </div>
 
       <!-- Target Servers List -->
-      <div id="cs-batch-target-list" style="max-height:220px;overflow-y:auto;border:1px solid var(--cs-srv-border);border-radius:8px;padding:6px;background:var(--cs-srv-bg-base);display:flex;flex-direction:column;gap:4px;">
-      </div>
+      <div id="cs-batch-target-list-host" style="border:1px solid var(--cs-srv-border);border-radius:8px;background:var(--cs-srv-bg-base);"></div>
 
       <!-- Execution Progress Section (Hidden initially) -->
       <div id="cs-batch-progress-section" style="display:none;flex-direction:column;gap:10px;border-top:1px solid var(--cs-srv-border);padding-top:12px;">
@@ -2863,8 +2891,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         </div>
 
         <!-- Live Host Execution Cards -->
-        <div id="cs-batch-execution-list" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;padding-right:2px;">
-        </div>
+        <div id="cs-batch-execution-list-host"></div>
       </div>
   `;
     modalCtrl.footerEl.innerHTML = `
@@ -2909,14 +2936,26 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       value: "auto",
       placeholder: "\u0422\u0438\u043F \u0441\u043B\u0443\u0436\u0431\u044B..."
     });
-    const targetListEl = modal.querySelector("#cs-batch-target-list");
+    const targetScrollCtrl = window.ConfigStudio.ui.renderScrollArea(
+      modal.querySelector("#cs-batch-target-list-host"),
+      { orientation: "vertical", maxHeight: "220px" }
+    );
+    uiControllers.push(targetScrollCtrl);
+    const targetListEl = targetScrollCtrl.contentEl;
+    targetListEl.style.cssText = "padding:6px;display:flex;flex-direction:column;gap:4px;";
     const selectedCountEl = modal.querySelector("#cs-batch-selected-count");
     const runBtn = modalCtrl.footerEl.querySelector("#cs-batch-run-btn");
     const closeBtn = modalCtrl.footerEl.querySelector("#cs-batch-close-btn");
     const progressSection = modal.querySelector("#cs-batch-progress-section");
     const progressBar = modal.querySelector("#cs-batch-progress-bar");
     const progressStats = modal.querySelector("#cs-batch-progress-stats");
-    const executionListEl = modal.querySelector("#cs-batch-execution-list");
+    const execScrollCtrl = window.ConfigStudio.ui.renderScrollArea(
+      modal.querySelector("#cs-batch-execution-list-host"),
+      { orientation: "vertical", maxHeight: "240px" }
+    );
+    uiControllers.push(execScrollCtrl);
+    const executionListEl = execScrollCtrl.contentEl;
+    executionListEl.style.cssText = "display:flex;flex-direction:column;gap:6px;padding-right:2px;";
     const statusHint = modalCtrl.footerEl.querySelector("#cs-batch-status-hint");
     function updateSelectionView() {
       selectedCountEl.textContent = String(selectedMap.size);
@@ -3083,7 +3122,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       statusHint.textContent = "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \u043F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u043E\u0435 \u0440\u0430\u0437\u0432\u0435\u0440\u0442\u044B\u0432\u0430\u043D\u0438\u0435 \u0430\u0433\u0435\u043D\u0442\u043E\u0432...";
       modal.querySelector("#cs-batch-settings-card").style.display = "none";
       modal.querySelector("#cs-batch-target-header").style.display = "none";
-      modal.querySelector("#cs-batch-target-list").style.display = "none";
+      const targetHostEl = modal.querySelector("#cs-batch-target-list-host");
+      if (targetHostEl) targetHostEl.style.display = "none";
       progressSection.style.display = "flex";
       const targetIds = Array.from(selectedMap);
       const customPort = parseInt(modal.querySelector("#cs-batch-port").value, 10) || 8085;
@@ -3564,6 +3604,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       order: 3,
       render: (container) => {
         container._csUnsub?.();
+        container._csScrollCtrl?.destroy?.();
         container.innerHTML = "";
         const panel = document.createElement("div");
         panel.className = "cs-fleet-sidebar-container";
@@ -3580,7 +3621,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
             <button class="cs-fleet-add-btn" id="cs-fleet-sidebar-add-btn">${ICONS.plus} <span>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C</span></button>
           </div>
         </div>
-        <div class="cs-fleet-sidebar-body" id="cs-fleet-sidebar-list"></div>
+        <div class="flex-1 min-h-0" id="cs-fleet-sidebar-scroll-host"></div>
       `;
         panel.querySelector("#cs-fleet-sidebar-import-links-btn")?.addEventListener("click", () => {
           openBatchImportLinksModal();
@@ -3591,7 +3632,14 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         panel.querySelector("#cs-fleet-sidebar-add-btn")?.addEventListener("click", () => {
           openEditModal(null);
         });
-        const listEl = panel.querySelector("#cs-fleet-sidebar-list");
+        const scrollHost = panel.querySelector("#cs-fleet-sidebar-scroll-host");
+        const scrollCtrl = window.ConfigStudio?.ui?.renderScrollArea?.(scrollHost, {
+          orientation: "vertical",
+          fillHeight: true
+        });
+        container._csScrollCtrl = scrollCtrl;
+        const listEl = scrollCtrl ? scrollCtrl.contentEl : scrollHost;
+        listEl.className = "cs-fleet-sidebar-body";
         function updateCards() {
           listEl.innerHTML = "";
           const servers = store.getServers();
@@ -3924,9 +3972,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         <button type="button" id="cs-btn-create-tok" class="cs-fleet-btn-primary" style="align-self:flex-start;padding:6px 12px;font-size:11px;">\u0421\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u043E\u043A\u0435\u043D</button>
       </div>
 
-      <div id="cs-tokens-list" style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;">
-        <div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">\u23F3 \u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0442\u043E\u043A\u0435\u043D\u043E\u0432...</div>
-      </div>
+      <div id="cs-tokens-list-host"></div>
   `;
     modalCtrl.footerEl.innerHTML = `
     <div style="display:flex;justify-content:flex-end;width:100%;">
@@ -3953,9 +3999,22 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     );
     const closeModal = () => modalCtrl.close();
     modalCtrl.footerEl.querySelectorAll(".cs-fleet-modal-close").forEach((b) => b.addEventListener("click", closeModal));
-    const listContainer = modal.querySelector("#cs-tokens-list");
+    const listHost = modal.querySelector("#cs-tokens-list-host");
+    let errorText = "";
+    const tokensListCtrl = window.ConfigStudio.ui.renderList(listHost, {
+      variant: "cards",
+      dense: true,
+      scrollable: true,
+      maxHeight: "220px",
+      loading: true,
+      loadingText: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0442\u043E\u043A\u0435\u043D\u043E\u0432...",
+      emptyTitle: "\u041D\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0442\u043E\u043A\u0435\u043D\u043E\u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430",
+      items: []
+    });
+    controllers.push(tokensListCtrl);
     async function loadTokens() {
-      listContainer.innerHTML = '<div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">\u23F3 \u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0442\u043E\u043A\u0435\u043D\u043E\u0432...</div>';
+      errorText = "";
+      tokensListCtrl.update({ loading: true, emptyTitle: "\u041D\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0442\u043E\u043A\u0435\u043D\u043E\u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430" });
       try {
         const token = await getAgentAuthToken(server);
         const res = await fetch(`/api/remote-proxy/api/tokens`, {
@@ -3970,56 +4029,57 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           const data = await res.json();
           renderTokens(data.tokens || []);
         } else {
-          listContainer.innerHTML = `<div style="color:#f87171;font-size:12px;">\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0442\u043E\u043A\u0435\u043D\u044B: HTTP ${res.status}</div>`;
+          errorText = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0442\u043E\u043A\u0435\u043D\u044B: HTTP ${res.status}`;
+          tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
         }
       } catch (e) {
-        listContainer.innerHTML = `<div style="color:#f87171;font-size:12px;">\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u0432\u044F\u0437\u0438: ${e.message}</div>`;
+        errorText = `\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u0432\u044F\u0437\u0438: ${e.message}`;
+        tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
       }
     }
     function renderTokens(tokens) {
-      if (tokens.length === 0) {
-        listContainer.innerHTML = '<div style="text-align:center;color:#8b949e;padding:10px;font-size:12px;">\u041D\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0442\u043E\u043A\u0435\u043D\u043E\u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430</div>';
-        return;
-      }
-      listContainer.innerHTML = "";
-      tokens.forEach((tok) => {
-        const item = document.createElement("div");
-        item.style.cssText = "padding:8px 10px;background:rgba(255,255,255,0.03);border:1px solid #30363d;border-radius:8px;display:flex;justify-content:space-between;align-items:center;font-size:12px;";
-        item.innerHTML = `
-        <div style="min-width:0;display:flex;flex-direction:column;gap:2px;">
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-weight:600;color:#e6edf3;">${escapeHtml(tok.id)}</span>
-            <span class="cs-remote-badge ro">${escapeHtml((tok.topics || []).join(", "))}</span>
-          </div>
-          <div style="font-family:monospace;font-size:11px;color:#8b949e;">${escapeHtml(tok.token)}</div>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <button class="cs-copy-tok cs-fleet-btn-secondary" style="padding:3px 8px;font-size:11px;">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C</button>
-          <button class="cs-del-tok cs-fleet-btn-danger" style="padding:3px 8px;font-size:11px;">\u0423\u0434\u0430\u043B\u0438\u0442\u044C</button>
-        </div>
-      `;
-        item.querySelector(".cs-copy-tok").onclick = () => {
-          if (navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(tok.token);
-            showToast("\u0422\u043E\u043A\u0435\u043D \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430!", "success");
-          } else {
-            prompt("\u0421\u043A\u043E\u043F\u0438\u0440\u0443\u0439\u0442\u0435 \u0442\u043E\u043A\u0435\u043D:", tok.token);
-          }
-        };
-        item.querySelector(".cs-del-tok").onclick = async () => {
-          if (!confirm(`\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0442\u043E\u043A\u0435\u043D ${tok.id}?`)) return;
-          const token = await getAgentAuthToken(server);
-          await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
-            method: "DELETE",
-            headers: {
-              "X-ConfigStudio-Web": "1",
-              Authorization: `Bearer ${token}`,
-              "X-Remote-Target": agentUrl
+      tokensListCtrl.update({
+        loading: false,
+        emptyTitle: errorText || "\u041D\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0442\u043E\u043A\u0435\u043D\u043E\u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430",
+        items: tokens.map((tok) => ({
+          id: tok.id,
+          title: tok.id,
+          badges: (tok.topics || []).length > 0 ? [{ text: (tok.topics || []).join(", "), variant: "info", size: "xs" }] : void 0,
+          subtitleHtml: `<span style="font-family:monospace;">${escapeHtml(tok.token)}</span>`,
+          actions: [
+            {
+              label: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C",
+              variant: "secondary",
+              size: "xs",
+              onClick: () => {
+                if (navigator.clipboard?.writeText) {
+                  navigator.clipboard.writeText(tok.token);
+                  showToast("\u0422\u043E\u043A\u0435\u043D \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430!", "success");
+                } else {
+                  prompt("\u0421\u043A\u043E\u043F\u0438\u0440\u0443\u0439\u0442\u0435 \u0442\u043E\u043A\u0435\u043D:", tok.token);
+                }
+              }
+            },
+            {
+              label: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+              variant: "danger",
+              size: "xs",
+              onClick: async () => {
+                if (!confirm(`\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0442\u043E\u043A\u0435\u043D ${tok.id}?`)) return;
+                const token = await getAgentAuthToken(server);
+                await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
+                  method: "DELETE",
+                  headers: {
+                    "X-ConfigStudio-Web": "1",
+                    Authorization: `Bearer ${token}`,
+                    "X-Remote-Target": agentUrl
+                  }
+                });
+                loadTokens();
+              }
             }
-          });
-          loadTokens();
-        };
-        listContainer.appendChild(item);
+          ]
+        }))
       });
     }
     const createBtn = modal.querySelector("#cs-btn-create-tok");

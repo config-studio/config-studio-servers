@@ -24,7 +24,6 @@ export function openBatchImportLinksModal(): void {
 
   let conflictModeVal = 'update';
   const controllers: Array<{ destroy?: () => void }> = [];
-  const rowCheckCtrls: Array<{ setChecked: (v: boolean) => void }> = [];
   const cleanup = () => {
     while (controllers.length > 0) controllers.pop()?.destroy?.();
   };
@@ -121,22 +120,7 @@ export function openBatchImportLinksModal(): void {
           </div>
         </div>
 
-        <div style="border:1px solid var(--cs-srv-border);border-radius:8px;max-height:230px;overflow-y:auto;background:var(--cs-srv-bg-base);">
-          <table style="width:100%;border-collapse:collapse;font-size:11px;text-align:left;">
-            <thead>
-              <tr style="background:var(--cs-srv-bg-subtle);border-bottom:1px solid var(--cs-srv-border);color:var(--cs-srv-text-muted);">
-                <th style="padding:6px 8px;width:28px;text-align:center;">✓</th>
-                <th style="padding:6px 8px;">Имя узла</th>
-                <th style="padding:6px 8px;">ID узла</th>
-                <th style="padding:6px 8px;">Адрес хоста</th>
-                <th style="padding:6px 8px;">Рабочие папки (Roots)</th>
-                <th style="padding:6px 8px;">Ключ / TOTP</th>
-                <th style="padding:6px 8px;width:110px;">Статус связи</th>
-              </tr>
-            </thead>
-            <tbody id="cs-batch-preview-tbody"></tbody>
-          </table>
-        </div>
+        <div id="cs-batch-preview-table-host"></div>
       </div>
 
       <!-- Execution Progress & Live Log -->
@@ -148,7 +132,7 @@ export function openBatchImportLinksModal(): void {
         <div style="width:100%;height:6px;background:var(--cs-srv-bg-subtle);border-radius:3px;overflow:hidden;border:1px solid var(--cs-srv-border);">
           <div id="cs-batch-progress-bar" style="height:100%;width:0%;background:var(--cs-srv-accent);transition:width 0.2s ease;"></div>
         </div>
-        <div id="cs-batch-log-console" style="max-height:120px;overflow-y:auto;background:#0d1117;color:#c9d1d9;font-family:monospace;font-size:11px;padding:8px 10px;border-radius:6px;line-height:1.4;display:flex;flex-direction:column;gap:2px;"></div>
+        <div id="cs-batch-log-console-host" style="background:#0d1117;border-radius:6px;"></div>
       </div>
   `;
 
@@ -178,7 +162,7 @@ export function openBatchImportLinksModal(): void {
   const summaryEl = modal.querySelector('#cs-batch-parse-summary') as HTMLElement;
   const badgeEl = modal.querySelector('#cs-batch-count-badge') as HTMLElement;
   const previewSection = modal.querySelector('#cs-batch-preview-section') as HTMLElement;
-  const previewTbody = modal.querySelector('#cs-batch-preview-tbody') as HTMLElement;
+  const previewTableHost = modal.querySelector('#cs-batch-preview-table-host') as HTMLElement;
   const selectedStatEl = modal.querySelector('#cs-batch-selected-stat') as HTMLElement;
   const footerInfoEl = modalCtrl.footerEl.querySelector('#cs-batch-footer-info') as HTMLElement;
   const submitBtn = modalCtrl.footerEl.querySelector('#cs-batch-import-submit-btn') as HTMLButtonElement;
@@ -204,7 +188,13 @@ export function openBatchImportLinksModal(): void {
   const progressBar = modal.querySelector('#cs-batch-progress-bar') as HTMLElement;
   const progressPercent = modal.querySelector('#cs-batch-progress-percent') as HTMLElement;
   const progressLabel = modal.querySelector('#cs-batch-progress-label') as HTMLElement;
-  const logConsole = modal.querySelector('#cs-batch-log-console') as HTMLElement;
+  const logScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
+    modal.querySelector('#cs-batch-log-console-host') as HTMLElement,
+    { orientation: 'vertical', maxHeight: '120px' }
+  );
+  controllers.push(logScrollCtrl);
+  const logConsole = logScrollCtrl.contentEl as HTMLElement;
+  logConsole.style.cssText = 'color:#c9d1d9;font-family:monospace;font-size:11px;padding:8px 10px;line-height:1.4;display:flex;flex-direction:column;gap:2px;';
 
   function addLog(msg: string, color = '#c9d1d9') {
     const time = new Date().toLocaleTimeString();
@@ -271,67 +261,95 @@ export function openBatchImportLinksModal(): void {
     updateSubmitState();
   }
 
-  function renderTable() {
-    while (rowCheckCtrls.length > 0) {
-      const c = rowCheckCtrls.pop() as any;
-      c?.destroy?.();
-    }
-    previewTbody.innerHTML = '';
-    parsedItems.forEach((item, idx) => {
-      const isExisting = existingIds.has(item.nodeId);
-      const row = document.createElement('tr');
-      row.style.borderBottom = '1px solid var(--cs-srv-border)';
-
-      const rootsDisplay = item.roots && item.roots.length > 0 ? item.roots.join(', ') : '/';
-      const conflictBadge = isExisting
-        ? `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#f59e0b22;color:#f59e0b;font-weight:600;margin-left:4px;">обновление</span>`
-        : `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#10b98122;color:#10b981;font-weight:600;margin-left:4px;">новый</span>`;
-
-      row.innerHTML = `
-        <td style="padding:6px 8px;text-align:center;">
-          <div class="cs-batch-item-check-host" style="display:inline-flex;justify-content:center;"></div>
-        </td>
-        <td style="padding:6px 8px;font-weight:600;color:var(--cs-srv-text-primary);">
-          <input type="text" class="cs-fleet-form-input cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" style="padding:2px 4px;font-size:11px;width:110px;" />
-        </td>
-        <td style="padding:6px 8px;font-family:monospace;color:var(--cs-srv-accent);">
-          <span style="font-weight:600;">${escapeHtml(item.nodeId)}</span>
-          ${conflictBadge}
-        </td>
-        <td style="padding:6px 8px;font-family:monospace;">
-          ${escapeHtml(item.host)}:${item.port}
-          ${item.tls ? '<span style="color:#10b981;font-size:9px;font-weight:700;">TLS</span>' : ''}
-        </td>
-        <td style="padding:6px 8px;font-size:10px;color:var(--cs-srv-text-muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(rootsDisplay)}">
-          ${escapeHtml(rootsDisplay)}
-        </td>
-        <td style="padding:6px 8px;font-family:monospace;font-size:10px;">
-          <span title="${escapeHtml(item.keyId)}">${escapeHtml(item.keyId.slice(0, 10))}...</span>
-          <span style="color:var(--cs-srv-text-muted);">/ •••••</span>
-        </td>
-        <td style="padding:6px 8px;font-weight:600;font-size:10px;color:${item.pingColor || 'var(--cs-srv-text-muted)'};" id="cs-batch-ping-cell-${idx}">
-          ${escapeHtml(item.pingStatus || 'Не проверено')}
-        </td>
-      `;
-
-      const chkHost = row.querySelector('.cs-batch-item-check-host') as HTMLElement;
-      const chkCtrl = window.ConfigStudio!.ui!.renderCheckbox(chkHost, {
-        size: 'sm',
-        checked: item.selected,
-        onChange: (checked: boolean) => {
-          parsedItems[idx].selected = checked;
-          updateSubmitState();
+  const previewTableCtrl = window.ConfigStudio!.ui!.renderTable(previewTableHost, {
+    dense: true,
+    selectable: true,
+    maxHeight: '230px',
+    rowKey: (_item: any, idx: number) => String(idx),
+    emptyTitle: 'Ссылки не найдены',
+    onSelectionChange: (keys: Array<string | number>) => {
+      const selectedSet = new Set(keys.map(String));
+      parsedItems.forEach((item, idx) => {
+        item.selected = selectedSet.has(String(idx));
+      });
+      updateSubmitState();
+    },
+    afterRender: (rootEl: HTMLElement) => {
+      rootEl.querySelectorAll('.cs-batch-item-name').forEach((inp) => {
+        const inputEl = inp as HTMLInputElement;
+        inputEl.oninput = () => {
+          const idx = Number(inputEl.getAttribute('data-idx'));
+          if (parsedItems[idx]) {
+            parsedItems[idx].nodeName = inputEl.value.trim() || parsedItems[idx].nodeId;
+          }
+        };
+      });
+    },
+    columns: [
+      {
+        key: 'nodeName',
+        label: 'Имя узла',
+        render: (item: any, idx: number) => ({
+          html: `<input type="text" class="cs-fleet-form-input cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" style="padding:2px 6px;font-size:11px;width:120px;" />`
+        })
+      },
+      {
+        key: 'nodeId',
+        label: 'ID узла',
+        render: (item: any) => {
+          const isExisting = existingIds.has(item.nodeId);
+          const conflictBadge = isExisting
+            ? `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#f59e0b22;color:#f59e0b;font-weight:600;margin-left:4px;">обновление</span>`
+            : `<span style="display:inline-block;padding:1px 4px;border-radius:4px;font-size:9px;background:#10b98122;color:#10b981;font-weight:600;margin-left:4px;">новый</span>`;
+          return {
+            html: `<span style="font-family:monospace;font-weight:600;color:var(--cs-srv-accent);">${escapeHtml(item.nodeId)}</span>${conflictBadge}`
+          };
         }
-      });
-      rowCheckCtrls.push(chkCtrl);
-      controllers.push(chkCtrl);
+      },
+      {
+        key: 'host',
+        label: 'Адрес хоста',
+        render: (item: any) => ({
+          html: `<span style="font-family:monospace;">${escapeHtml(item.host)}:${item.port}${item.tls ? ' <span style="color:#10b981;font-size:9px;font-weight:700;">TLS</span>' : ''}</span>`
+        })
+      },
+      {
+        key: 'roots',
+        label: 'Рабочие папки (Roots)',
+        hideBelow: 'sm',
+        render: (item: any) => {
+          const rootsDisplay = item.roots && item.roots.length > 0 ? item.roots.join(', ') : '/';
+          return {
+            html: `<span style="font-size:10px;color:var(--cs-srv-text-muted);display:inline-block;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(rootsDisplay)}">${escapeHtml(rootsDisplay)}</span>`
+          };
+        }
+      },
+      {
+        key: 'keyId',
+        label: 'Ключ / TOTP',
+        hideBelow: 'md',
+        render: (item: any) => ({
+          html: `<span style="font-family:monospace;font-size:10px;" title="${escapeHtml(item.keyId)}">${escapeHtml(item.keyId.slice(0, 10))}... <span style="color:var(--cs-srv-text-muted);">/ •••••</span></span>`
+        })
+      },
+      {
+        key: 'pingStatus',
+        label: 'Статус связи',
+        width: '125px',
+        render: (item: any) => ({
+          html: `<span style="font-weight:600;font-size:10px;color:${item.pingColor || 'var(--cs-srv-text-muted)'};">${escapeHtml(item.pingStatus || 'Не проверено')}</span>`
+        })
+      }
+    ],
+    data: [],
+    selectedKeys: []
+  });
+  controllers.push(previewTableCtrl);
 
-      const nameInput = row.querySelector('.cs-batch-item-name') as HTMLInputElement;
-      nameInput.addEventListener('input', () => {
-        parsedItems[idx].nodeName = nameInput.value.trim() || parsedItems[idx].nodeId;
-      });
-
-      previewTbody.appendChild(row);
+  function renderTable() {
+    previewTableCtrl.update({
+      data: [...parsedItems],
+      selectedKeys: parsedItems.map((item, idx) => (item.selected ? String(idx) : '')).filter(Boolean)
     });
   }
 
@@ -346,10 +364,9 @@ export function openBatchImportLinksModal(): void {
   // Ping handler
   async function pingItem(idx: number) {
     const item = parsedItems[idx];
-    const cell = modal.querySelector(`#cs-batch-ping-cell-${idx}`) as HTMLElement | null;
-    if (cell) {
-      cell.innerHTML = '<span style="color:var(--cs-srv-accent);">⌛ Тест...</span>';
-    }
+    item.pingStatus = '⌛ Тест...';
+    item.pingColor = 'var(--cs-srv-accent)';
+    renderTable();
 
     const start = performance.now();
     try {
@@ -385,10 +402,7 @@ export function openBatchImportLinksModal(): void {
       item.pingColor = '#ef4444';
     }
 
-    if (cell) {
-      cell.style.color = item.pingColor;
-      cell.textContent = item.pingStatus;
-    }
+    renderTable();
   }
 
   modal.querySelector('#cs-batch-btn-ping-all')?.addEventListener('click', async () => {

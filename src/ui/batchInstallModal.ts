@@ -104,8 +104,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       </div>
 
       <!-- Target Servers List -->
-      <div id="cs-batch-target-list" style="max-height:220px;overflow-y:auto;border:1px solid var(--cs-srv-border);border-radius:8px;padding:6px;background:var(--cs-srv-bg-base);display:flex;flex-direction:column;gap:4px;">
-      </div>
+      <div id="cs-batch-target-list-host" style="border:1px solid var(--cs-srv-border);border-radius:8px;background:var(--cs-srv-bg-base);"></div>
 
       <!-- Execution Progress Section (Hidden initially) -->
       <div id="cs-batch-progress-section" style="display:none;flex-direction:column;gap:10px;border-top:1px solid var(--cs-srv-border);padding-top:12px;">
@@ -120,8 +119,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         </div>
 
         <!-- Live Host Execution Cards -->
-        <div id="cs-batch-execution-list" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;padding-right:2px;">
-        </div>
+        <div id="cs-batch-execution-list-host"></div>
       </div>
   `;
 
@@ -168,14 +166,29 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     placeholder: 'Тип службы...'
   });
 
-  const targetListEl = modal.querySelector('#cs-batch-target-list') as HTMLElement;
+  const targetScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
+    modal.querySelector('#cs-batch-target-list-host') as HTMLElement,
+    { orientation: 'vertical', maxHeight: '220px' }
+  );
+  uiControllers.push(targetScrollCtrl);
+  const targetListEl = targetScrollCtrl.contentEl as HTMLElement;
+  targetListEl.style.cssText = 'padding:6px;display:flex;flex-direction:column;gap:4px;';
+
   const selectedCountEl = modal.querySelector('#cs-batch-selected-count') as HTMLElement;
   const runBtn = modalCtrl.footerEl.querySelector('#cs-batch-run-btn') as HTMLButtonElement;
   const closeBtn = modalCtrl.footerEl.querySelector('#cs-batch-close-btn') as HTMLButtonElement;
   const progressSection = modal.querySelector('#cs-batch-progress-section') as HTMLElement;
   const progressBar = modal.querySelector('#cs-batch-progress-bar') as HTMLElement;
   const progressStats = modal.querySelector('#cs-batch-progress-stats') as HTMLElement;
-  const executionListEl = modal.querySelector('#cs-batch-execution-list') as HTMLElement;
+
+  const execScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
+    modal.querySelector('#cs-batch-execution-list-host') as HTMLElement,
+    { orientation: 'vertical', maxHeight: '240px' }
+  );
+  uiControllers.push(execScrollCtrl);
+  const executionListEl = execScrollCtrl.contentEl as HTMLElement;
+  executionListEl.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-right:2px;';
+
   const statusHint = modalCtrl.footerEl.querySelector('#cs-batch-status-hint') as HTMLElement;
 
   function updateSelectionView() {
@@ -377,7 +390,8 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     // Hide settings and target selection, show progress section
     (modal.querySelector('#cs-batch-settings-card') as HTMLElement).style.display = 'none';
     (modal.querySelector('#cs-batch-target-header') as HTMLElement).style.display = 'none';
-    (modal.querySelector('#cs-batch-target-list') as HTMLElement).style.display = 'none';
+    const targetHostEl = modal.querySelector('#cs-batch-target-list-host') as HTMLElement | null;
+    if (targetHostEl) targetHostEl.style.display = 'none';
     progressSection.style.display = 'flex';
 
     const targetIds = Array.from(selectedMap);
