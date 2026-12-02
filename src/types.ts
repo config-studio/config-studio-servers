@@ -140,7 +140,9 @@ export interface ScrollAreaController {
 }
 
 export interface ConfigStudioUiBridge {
-  toast: (msg: string, type?: string) => void;
+  toast: (msg: string, type?: string, title?: string) => void;
+  confirm?: (options: any) => Promise<boolean>;
+  prompt?: (options: any) => Promise<string | null>;
   renderDropdown: (container: HTMLElement, options: any) => DropdownController;
   renderCheckbox: (container: HTMLElement, options: any) => CheckboxController;
   renderToggle: (container: HTMLElement, options: any) => ToggleController;
@@ -148,6 +150,22 @@ export interface ConfigStudioUiBridge {
   renderModal: (options: any) => ModalController;
   renderTable: (container: HTMLElement, options: any) => any;
   renderList: (container: HTMLElement, options: any) => any;
+  renderInput: (container: HTMLElement, options?: any) => any;
+  renderTextarea: (container: HTMLElement, options?: any) => any;
+  renderSearchInput: (container: HTMLElement, options?: any) => any;
+  renderButton: (container: HTMLElement, options?: any) => any;
+  renderCopyButton: (container: HTMLElement, options: any) => any;
+  renderFormField: (container: HTMLElement, options?: any) => any;
+  renderStatusBadge: (container: HTMLElement, options: any) => any;
+  renderStatusDot: (container: HTMLElement, options?: any) => any;
+  renderPillTabs: (container: HTMLElement, options: any) => any;
+  renderCallout: (container: HTMLElement, options: any) => any;
+  renderEmptyState: (container: HTMLElement, options?: any) => any;
+  renderProgressBar: (container: HTMLElement, options: any) => any;
+  renderStatCard: (container: HTMLElement, options: any) => any;
+  renderFilterBar: (container: HTMLElement, options?: any) => any;
+  renderCodeBlock: (container: HTMLElement, options: any) => any;
+  renderCollapsible: (container: HTMLElement, options: any) => any;
 }
 
 export interface ConfigStudioSshBridge {

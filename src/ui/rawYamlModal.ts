@@ -38,44 +38,65 @@ export async function openRawYAMLModal(): Promise<void> {
     }
   }
 
+  const controllers: Array<{ destroy?: () => void }> = [];
+  const cleanup = () => {
+    while (controllers.length > 0) controllers.pop()?.destroy?.();
+  };
+
   const modalCtrl = window.ConfigStudio!.ui!.renderModal({
     title: 'Редактирование servers.yaml',
     size: 'lg',
     height: 'fixed',
     allowMaximize: true,
     showFooter: true,
-    footerJustify: 'end'
+    footerJustify: 'end',
+    onClose: cleanup
   });
 
   const modal = modalCtrl.bodyEl;
   modal.style.padding = '16px';
-  modal.innerHTML = `
-      <textarea id="cs-fleet-yaml-textarea" class="cs-fleet-form-textarea" rows="18" style="font-family:monospace;font-size:12px;background:var(--cs-srv-bg-base);color:var(--cs-srv-text-primary);">${escapeHtml(
-        rawContent
-      )}</textarea>
-  `;
+  modal.innerHTML = `<div id="cs-fleet-yaml-host"></div>`;
+
+  const yamlCtrl = window.ConfigStudio!.ui!.renderTextarea(modal.querySelector('#cs-fleet-yaml-host') as HTMLElement, {
+    value: rawContent,
+    rows: 18,
+    className: 'font-mono text-xs'
+  });
+  controllers.push(yamlCtrl);
 
   modalCtrl.footerEl.innerHTML = `
     <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
-      <button class="cs-fleet-btn-secondary" id="cs-fleet-yaml-cancel">Отмена</button>
-      <button class="cs-fleet-btn-primary" id="cs-fleet-yaml-save">Сохранить YAML</button>
+      <div id="cs-fleet-yaml-cancel-host"></div>
+      <div id="cs-fleet-yaml-save-host"></div>
     </div>
   `;
 
   function closeModal() {
     modalCtrl.close();
   }
-  modalCtrl.footerEl.querySelector('#cs-fleet-yaml-cancel')?.addEventListener('click', closeModal);
 
-  modalCtrl.footerEl.querySelector('#cs-fleet-yaml-save')?.addEventListener('click', async () => {
-    const newYaml = (modal.querySelector('#cs-fleet-yaml-textarea') as HTMLTextAreaElement).value;
-    try {
-      await saveRawYaml(newYaml);
-      showToast('servers.yaml обновлен', 'success');
-      closeModal();
-      await fleet.loadAndSyncServers();
-    } catch (err: any) {
-      showToast(`Ошибка сохранения YAML: ${err.message}`, 'error');
-    }
-  });
+  controllers.push(
+    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-yaml-cancel-host') as HTMLElement, {
+      label: 'Отмена',
+      variant: 'secondary',
+      size: 'sm',
+      onClick: closeModal
+    }),
+    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-yaml-save-host') as HTMLElement, {
+      label: 'Сохранить YAML',
+      variant: 'primary',
+      size: 'sm',
+      onClick: async () => {
+        const newYaml = yamlCtrl.getValue();
+        try {
+          await saveRawYaml(newYaml);
+          showToast('servers.yaml обновлен', 'success');
+          closeModal();
+          await fleet.loadAndSyncServers();
+        } catch (err: any) {
+          showToast(`Ошибка сохранения YAML: ${err.message}`, 'error');
+        }
+      }
+    })
+  );
 }

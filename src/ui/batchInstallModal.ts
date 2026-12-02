@@ -108,15 +108,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
 
       <!-- Execution Progress Section (Hidden initially) -->
       <div id="cs-batch-progress-section" style="display:none;flex-direction:column;gap:10px;border-top:1px solid var(--cs-srv-border);padding-top:12px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-          <span style="font-weight:600;color:var(--cs-srv-text-primary);" id="cs-batch-progress-title">Выполнение развертывания...</span>
-          <span style="font-family:monospace;color:var(--cs-srv-accent);font-weight:700;" id="cs-batch-progress-stats">0 / ${selectedMap.size} (0%)</span>
-        </div>
-
-        <!-- Progress Bar -->
-        <div style="width:100%;height:6px;background:var(--cs-srv-bg-subtle);border-radius:3px;overflow:hidden;border:1px solid var(--cs-srv-border);">
-          <div id="cs-batch-progress-bar" style="height:100%;width:0%;background:var(--cs-srv-accent);transition:width 0.25s ease;"></div>
-        </div>
+        <div id="cs-batch-progress-bar-host"></div>
 
         <!-- Live Host Execution Cards -->
         <div id="cs-batch-execution-list-host"></div>
@@ -128,10 +120,8 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         Выберите целевые серверы и нажмите «Начать установку».
       </div>
       <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-batch-close-btn">Закрыть</button>
-        <button class="cs-fleet-btn-primary" id="cs-batch-run-btn" style="display:inline-flex;align-items:center;gap:6px;">
-          ${ICONS.agent} <span>Начать установку (${selectedMap.size})</span>
-        </button>
+        <div id="cs-batch-close-host"></div>
+        <div id="cs-batch-run-host"></div>
       </div>
   `;
 
@@ -175,11 +165,43 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   targetListEl.style.cssText = 'padding:6px;display:flex;flex-direction:column;gap:4px;';
 
   const selectedCountEl = modal.querySelector('#cs-batch-selected-count') as HTMLElement;
-  const runBtn = modalCtrl.footerEl.querySelector('#cs-batch-run-btn') as HTMLButtonElement;
-  const closeBtn = modalCtrl.footerEl.querySelector('#cs-batch-close-btn') as HTMLButtonElement;
+  const closeHost = modalCtrl.footerEl.querySelector('#cs-batch-close-host') as HTMLElement;
+  const runHost = modalCtrl.footerEl.querySelector('#cs-batch-run-host') as HTMLElement;
   const progressSection = modal.querySelector('#cs-batch-progress-section') as HTMLElement;
-  const progressBar = modal.querySelector('#cs-batch-progress-bar') as HTMLElement;
-  const progressStats = modal.querySelector('#cs-batch-progress-stats') as HTMLElement;
+
+  let finishedDone = false;
+  const progressCtrl = window.ConfigStudio!.ui!.renderProgressBar(
+    modal.querySelector('#cs-batch-progress-bar-host') as HTMLElement,
+    {
+      value: 0,
+      label: 'Выполнение развертывания...',
+      valueLabel: `0 / ${selectedMap.size} (0%)`,
+      showValue: true,
+      variant: 'accent',
+      size: 'sm'
+    }
+  );
+  const closeBtnCtrl = window.ConfigStudio!.ui!.renderButton(closeHost, {
+    label: 'Закрыть',
+    variant: 'secondary',
+    size: 'sm',
+    onClick: () => closeModal()
+  });
+  const runBtnCtrl = window.ConfigStudio!.ui!.renderButton(runHost, {
+    label: `Начать установку (${selectedMap.size})`,
+    iconHtml: ICONS.agent,
+    variant: 'primary',
+    size: 'sm',
+    disabled: selectedMap.size === 0,
+    onClick: () => {
+      if (finishedDone) {
+        closeModal();
+      } else {
+        void startBatchInstall();
+      }
+    }
+  });
+  uiControllers.push(progressCtrl, closeBtnCtrl, runBtnCtrl);
 
   const execScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
     modal.querySelector('#cs-batch-execution-list-host') as HTMLElement,
@@ -193,8 +215,8 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
 
   function updateSelectionView() {
     selectedCountEl.textContent = String(selectedMap.size);
-    runBtn.innerHTML = `${ICONS.agent} <span>Начать установку (${selectedMap.size})</span>`;
-    runBtn.disabled = selectedMap.size === 0;
+    runBtnCtrl.setLabel(`Начать установку (${selectedMap.size})`);
+    runBtnCtrl.setDisabled(selectedMap.size === 0);
 
     modal.querySelectorAll('.cs-batch-host-item').forEach(row => {
       const id = row.getAttribute('data-id');
@@ -301,8 +323,6 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     modalCtrl.close();
   }
 
-  closeBtn?.addEventListener('click', closeModal);
-
   modal.querySelector('#cs-batch-switch-to-links')?.addEventListener('click', (e) => {
     e.preventDefault();
     closeModal();
@@ -378,13 +398,14 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     }
   }
 
-  // Run Batch Install
-  runBtn.addEventListener('click', async () => {
+      // Run Batch Install
+  async function startBatchInstall() {
     if (selectedMap.size === 0 || isRunning) return;
 
     isRunning = true;
-    runBtn.disabled = true;
-    runBtn.innerHTML = `<span>⏳ Установка...</span>`;
+    runBtnCtrl.setDisabled(true);
+    runBtnCtrl.setLoading(true);
+    runBtnCtrl.setLabel('Установка...');
     statusHint.textContent = 'Выполняется параллельное развертывание агентов...';
 
     // Hide settings and target selection, show progress section
@@ -438,8 +459,11 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       }
 
       const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-      progressBar.style.width = `${pct}%`;
-      progressStats.textContent = `${completedCount} / ${totalCount} (${pct}%) • ✓ ${successCount} | ✗ ${errorCount} | — ${skippedCount}`;
+      progressCtrl.update({
+        value: pct,
+        valueLabel: `${completedCount} / ${totalCount} (${pct}%) • ✓ ${successCount} | ✗ ${errorCount} | — ${skippedCount}`,
+        variant: errorCount > 0 ? 'warning' : 'accent'
+      });
     }
 
     updateOverallProgress();
@@ -475,11 +499,12 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       isDone = true;
       try {
         const summary = JSON.parse(dataStr);
-        progressBar.style.width = '100%';
-        closeBtn.style.display = 'none';
-        runBtn.innerHTML = `<span>✓ Готово</span>`;
-        runBtn.disabled = false;
-        runBtn.onclick = closeModal;
+        progressCtrl.update({ value: 100, variant: summary.failed > 0 ? 'warning' : 'success' });
+        closeHost.style.display = 'none';
+        finishedDone = true;
+        runBtnCtrl.setLoading(false);
+        runBtnCtrl.setLabel('✓ Готово');
+        runBtnCtrl.setDisabled(false);
         statusHint.textContent = `Готово! Успешно: ${summary.success}, Ошибок: ${summary.failed}, Пропущено: ${summary.skipped}`;
         showToast(
           `Массовая установка завершена! Успешно: ${summary.success}, Ошибок: ${summary.failed}`,
@@ -507,10 +532,11 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         batchAbortCtrl = null;
       }
       isRunning = false;
-      closeBtn.style.display = 'none';
-      runBtn.innerHTML = `<span>Закрыть</span>`;
-      runBtn.disabled = false;
-      runBtn.onclick = closeModal;
+      closeHost.style.display = 'none';
+      finishedDone = true;
+      runBtnCtrl.setLoading(false);
+      runBtnCtrl.setLabel('Закрыть');
+      runBtnCtrl.setDisabled(false);
       statusHint.textContent = 'Связь с сервером завершена.';
       fleet.loadAndSyncServers();
     }
@@ -580,5 +606,5 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         }
       }
     })();
-  });
+  }
 }

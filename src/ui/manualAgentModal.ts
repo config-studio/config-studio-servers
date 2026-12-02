@@ -87,6 +87,7 @@ export async function openManualAgentModal(
 
   let isHttpsChecked = Boolean(initialHttps);
   let httpsToggleCtrl: any = null;
+  let copyLinkCtrl: any = null;
 
   const modalCtrl = window.ConfigStudio!.ui!.renderModal({
     title: isNew ? 'Ручная настройка Remote Agent' : `Ручная настройка Remote Agent — ${srv.name || srv.id}`,
@@ -97,6 +98,7 @@ export async function openManualAgentModal(
     footerJustify: 'end',
     onClose: () => {
       try { httpsToggleCtrl?.destroy(); } catch (_) {}
+      try { copyLinkCtrl?.destroy(); } catch (_) {}
     }
   });
 
@@ -111,9 +113,7 @@ export async function openManualAgentModal(
             <span>1-Click Импорт по ссылке агента (cs-agent://)</span>
           </div>
           <div style="display:flex;gap:12px;align-items:center;">
-            <button type="button" id="cs-manual-copy-link-btn" title="Скопировать все параметры как ссылку подключения cs-agent://" style="background:none;border:none;color:#38bdf8;cursor:pointer;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;padding:0;">
-              📋 Скопировать ссылку cs-agent://
-            </button>
+            <div id="cs-manual-copy-link-host"></div>
             <button type="button" id="cs-manual-switch-to-batch-btn" title="Импортировать пачку ссылок cs-agent:// сразу" style="background:none;border:none;color:var(--cs-srv-accent);cursor:pointer;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;padding:0;font-weight:600;">
               ${ICONS.link} Пакетный импорт ссылок...
             </button>
@@ -269,7 +269,6 @@ export async function openManualAgentModal(
   const importInput = modal.querySelector('#cs-manual-import-link') as HTMLInputElement;
   const importBtn = modal.querySelector('#cs-manual-import-btn') as HTMLButtonElement;
   const importStatusEl = modal.querySelector('#cs-manual-import-status') as HTMLElement;
-  const copyLinkBtn = modal.querySelector('#cs-manual-copy-link-btn') as HTMLButtonElement;
 
   const nodeIdInput = modal.querySelector('#cs-manual-node-id') as HTMLInputElement;
   const nodeNameInput = modal.querySelector('#cs-manual-node-name') as HTMLInputElement;
@@ -378,7 +377,8 @@ export async function openManualAgentModal(
   });
 
   // Copy current settings as cs-agent:// URL
-  copyLinkBtn.addEventListener('click', async () => {
+  const copyLinkHost = modal.querySelector('#cs-manual-copy-link-host') as HTMLElement | null;
+  const buildCurrentAgentLink = () => {
     const host = hostInput.value.trim() || '127.0.0.1';
     const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
     const isHttps = isHttpsChecked;
@@ -388,7 +388,7 @@ export async function openManualAgentModal(
     const nodeName = nodeNameInput ? nodeNameInput.value.trim() : (srv?.name || host);
     const nodeId = nodeIdInput ? sanitizeServerId(nodeIdInput.value) : (srv?.id || 'node');
 
-    const link = formatAgentConnectionLink({
+    return formatAgentConnectionLink({
       keyId,
       secret,
       host,
@@ -398,24 +398,21 @@ export async function openManualAgentModal(
       nodeName,
       nodeId
     });
-
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(link);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = link;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
+  };
+  if (copyLinkHost && typeof window.ConfigStudio?.ui?.renderCopyButton === 'function') {
+    copyLinkCtrl = window.ConfigStudio.ui.renderCopyButton(copyLinkHost, {
+      value: () => buildCurrentAgentLink(),
+      label: '📋 Скопировать ссылку cs-agent://',
+      copiedLabel: '✓ Скопировано',
+      title: 'Скопировать все параметры как ссылку подключения cs-agent://',
+      variant: 'ghost',
+      size: 'xs',
+      onCopied: (link: string) => {
+        showToast('Ссылка подключения cs-agent:// скопирована в буфер обмена!', 'success');
+        importStatusEl.innerHTML = `<span style="color:#38bdf8;">✓ Скопировано: <code style="word-break:break-all;">${escapeHtml(link)}</code></span>`;
       }
-      showToast('Ссылка подключения cs-agent:// скопирована в буфер обмена!', 'success');
-      importStatusEl.innerHTML = `<span style="color:#38bdf8;">✓ Скопировано: <code style="word-break:break-all;">${escapeHtml(link)}</code></span>`;
-    } catch (err: any) {
-      showToast(`Не удалось скопировать: ${err.message}`, 'error');
-    }
-  });
+    });
+  }
 
   hostInput.addEventListener('input', updateLivePreviews);
   portInput.addEventListener('input', updateLivePreviews);

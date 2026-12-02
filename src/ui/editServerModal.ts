@@ -154,49 +154,49 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
               Динамический URL: http://{host}:${srv.connection?.agent?.port || 8085}
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
-              <button type="button" class="cs-fleet-btn-secondary" id="cs-modal-manual-agent-btn" style="padding:5px 12px;font-size:11.5px;display:inline-flex;align-items:center;gap:6px;" title="Ручная настройка IP, порта, API Key и TOTP секрета">
-                ${ICONS.key} <span>Ручная настройка...</span>
-              </button>
-              ${!isNew && (srv.sshHostRef || srv.connection?.ssh?.host) ? `
-                <button type="button" class="cs-fleet-btn-secondary" id="cs-modal-install-agent-btn" style="padding:5px 12px;font-size:11.5px;display:inline-flex;align-items:center;gap:6px;">
-                  ${ICONS.agent} <span>1-Click Установить агент</span>
-                </button>
-              ` : ''}
+              <div id="cs-modal-manual-agent-host"></div>
+              ${!isNew && (srv.sshHostRef || srv.connection?.ssh?.host) ? `<div id="cs-modal-install-agent-host"></div>` : ''}
             </div>
           </div>
         </div>
       </div>
 
-      <div>
-        <div class="cs-fleet-collapsible-header" id="srv-extra-toggle">
-          <span>Дополнительные параметры (группа, теги)</span>
-          <span id="srv-extra-arrow">▾</span>
-        </div>
-        <div id="srv-extra-content" style="display:none;margin-top:10px;flex-direction:column;gap:12px;">
-          <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
-            <div class="cs-fleet-form-group">
-              <label class="cs-fleet-form-label">Группа / Окружение</label>
-              <input type="text" class="cs-fleet-form-input" id="srv-group" value="${escapeHtml(srv.group || 'default')}" placeholder="production" />
-            </div>
-            <div class="cs-fleet-form-group">
-              <label class="cs-fleet-form-label">Теги (через запятую)</label>
-              <input type="text" class="cs-fleet-form-input" id="srv-tags" value="${escapeHtml((srv.tags || []).join(', '))}" placeholder="linux, web" />
-            </div>
-          </div>
-          <div id="srv-rollout-canary-host"></div>
-        </div>
-      </div>
+      <div id="srv-extra-collapsible-host"></div>
   `;
 
   modalCtrl.footerEl.innerHTML = `
-      <div>
-        ${!isNew && srv.id !== 'localhost' ? '<button class="cs-fleet-btn-danger" id="cs-fleet-delete-btn">Удалить</button>' : ''}
-      </div>
+      <div id="cs-fleet-delete-host"></div>
       <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-fleet-cancel-btn">Отмена</button>
-        <button class="cs-fleet-btn-primary" id="cs-fleet-save-btn">${isNew ? 'Добавить узел' : 'Сохранить'}</button>
+        <div id="cs-fleet-cancel-host"></div>
+        <div id="cs-fleet-save-host"></div>
       </div>
   `;
+
+  let validationCallout: { destroy?: () => void } | null = null;
+  const extraCollapsibleHost = modal.querySelector('#srv-extra-collapsible-host') as HTMLElement | null;
+  if (extraCollapsibleHost) {
+    const extraCtrl = window.ConfigStudio!.ui!.renderCollapsible(extraCollapsibleHost, {
+      title: 'Дополнительные параметры (группа, теги)',
+      defaultOpen: false,
+      variant: 'subtle',
+      dense: true
+    });
+    activeDropdownControllers.push(extraCtrl);
+    extraCtrl.contentEl.style.cssText = 'display:flex;flex-direction:column;gap:12px;';
+    extraCtrl.contentEl.innerHTML = `
+      <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">Группа / Окружение</label>
+          <input type="text" class="cs-fleet-form-input" id="srv-group" value="${escapeHtml(srv.group || 'default')}" placeholder="production" />
+        </div>
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">Теги (через запятую)</label>
+          <input type="text" class="cs-fleet-form-input" id="srv-tags" value="${escapeHtml((srv.tags || []).join(', '))}" placeholder="linux, web" />
+        </div>
+      </div>
+      <div id="srv-rollout-canary-host"></div>
+    `;
+  }
 
   activeDropdownControllers.push(
     window.ConfigStudio!.ui!.renderCheckbox(modal.querySelector('#srv-manual-save-core-host') as HTMLElement, {
@@ -431,45 +431,57 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
     activeDropdownControllers.push(ctrl);
   }
 
-  // Manual Agent Configuration button
-  const manualAgentBtn = modal.querySelector('#cs-modal-manual-agent-btn');
-  if (manualAgentBtn) {
-    manualAgentBtn.addEventListener('click', () => {
-      closeModal();
-      openManualAgentModal(srv);
-    });
+  const manualAgentHost = modal.querySelector('#cs-modal-manual-agent-host') as HTMLElement | null;
+  if (manualAgentHost) {
+    activeDropdownControllers.push(
+      window.ConfigStudio!.ui!.renderButton(manualAgentHost, {
+        label: 'Ручная настройка...',
+        iconHtml: ICONS.key,
+        title: 'Ручная настройка IP, порта, API Key и TOTP секрета',
+        variant: 'secondary',
+        size: 'xs',
+        onClick: () => {
+          closeModal();
+          openManualAgentModal(srv);
+        }
+      })
+    );
   }
 
-  // 1-Click Install Agent button
-  const instBtn = modal.querySelector('#cs-modal-install-agent-btn');
-  if (instBtn) {
-    instBtn.addEventListener('click', () => {
-      closeModal();
-      openInstallAgentDialog(srv);
-    });
-  }
-
-  // Collapsible toggle
-  const extraToggle = modal.querySelector('#srv-extra-toggle');
-  const extraContent = modal.querySelector('#srv-extra-content') as HTMLElement;
-  const extraArrow = modal.querySelector('#srv-extra-arrow');
-  if (extraToggle && extraContent) {
-    let isExtraOpen = false;
-    extraToggle.addEventListener('click', () => {
-      isExtraOpen = !isExtraOpen;
-      extraContent.style.display = isExtraOpen ? 'flex' : 'none';
-      if (extraArrow) extraArrow.textContent = isExtraOpen ? '▴' : '▾';
-    });
+  const instBtnHost = modal.querySelector('#cs-modal-install-agent-host') as HTMLElement | null;
+  if (instBtnHost) {
+    activeDropdownControllers.push(
+      window.ConfigStudio!.ui!.renderButton(instBtnHost, {
+        label: '1-Click Установить агент',
+        iconHtml: ICONS.agent,
+        variant: 'secondary',
+        size: 'xs',
+        onClick: () => {
+          closeModal();
+          openInstallAgentDialog(srv);
+        }
+      })
+    );
   }
 
   function closeModal() {
+    validationCallout?.destroy?.();
+    validationCallout = null;
     modalCtrl.close();
   }
 
-  modalCtrl.footerEl.querySelector('#cs-fleet-cancel-btn')?.addEventListener('click', closeModal);
-
-  // Save action
-  modalCtrl.footerEl.querySelector('#cs-fleet-save-btn')?.addEventListener('click', async () => {
+  activeDropdownControllers.push(
+    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-cancel-host') as HTMLElement, {
+      label: 'Отмена',
+      variant: 'secondary',
+      size: 'sm',
+      onClick: closeModal
+    }),
+    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-save-host') as HTMLElement, {
+      label: isNew ? 'Добавить узел' : 'Сохранить',
+      variant: 'primary',
+      size: 'sm',
+      onClick: async () => {
     const idInput = modal.querySelector('#srv-id') as HTMLInputElement;
     const nameInput = modal.querySelector('#srv-name') as HTMLInputElement;
     const groupInput = modal.querySelector('#srv-group') as HTMLInputElement;
@@ -572,14 +584,13 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
 
     const validation = validateServerConfig(srv);
     if (!validation.valid) {
-      const errBanner = modal.querySelector('#cs-fleet-validation-error');
+      const errBanner = modal.querySelector('#cs-fleet-validation-error') as HTMLElement | null;
       if (errBanner) {
-        errBanner.innerHTML = `
-          <div style="background:rgba(239,68,68,0.15);border:1px solid #ef4444;border-radius:8px;padding:10px 12px;color:#fca5a5;font-size:12px;display:flex;align-items:center;gap:8px;">
-            <span>${ICONS.warning}</span>
-            <span>${escapeHtml(validation.error || 'Ошибка валидации')}</span>
-          </div>
-        `;
+        validationCallout?.destroy?.();
+        validationCallout = window.ConfigStudio?.ui?.renderCallout?.(errBanner, {
+          variant: 'error',
+          message: validation.error || 'Ошибка валидации'
+        }) || null;
       }
       showToast(validation.error || 'Ошибка валидации', 'error');
       return;
@@ -595,24 +606,43 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
     } catch (err: any) {
       showToast(`Ошибка сохранения: ${err.message}`, 'error');
     }
-  });
+      }
+    })
+  );
 
   // Delete action
-  const delBtn = modalCtrl.footerEl.querySelector('#cs-fleet-delete-btn');
-  if (delBtn) {
-    delBtn.addEventListener('click', async () => {
-      if (!confirm(`Вы действительно хотите удалить узел "${srv.name}" из servers.yaml?`)) return;
-      try {
-        await deleteServer(srv.id);
-        showToast(`Узел ${srv.name} удален`, 'info');
-        if (store.getActiveServerId() === srv.id) {
-          fleet.selectServer({ id: 'localhost', name: 'Localhost' });
+  const delHost = modalCtrl.footerEl.querySelector('#cs-fleet-delete-host') as HTMLElement | null;
+  if (delHost && !isNew && srv.id !== 'localhost') {
+    activeDropdownControllers.push(
+      window.ConfigStudio!.ui!.renderButton(delHost, {
+        label: 'Удалить',
+        variant: 'danger',
+        size: 'sm',
+        onClick: async () => {
+          const message = `Вы действительно хотите удалить узел "${srv.name}" из servers.yaml?`;
+          const confirmed = typeof window.ConfigStudio?.ui?.confirm === 'function'
+            ? await window.ConfigStudio.ui.confirm({
+                title: 'Удаление узла',
+                message,
+                confirmText: 'Удалить',
+                cancelText: 'Отмена',
+                variant: 'danger'
+              })
+            : confirm(message);
+          if (!confirmed) return;
+          try {
+            await deleteServer(srv.id);
+            showToast(`Узел ${srv.name} удален`, 'info');
+            if (store.getActiveServerId() === srv.id) {
+              fleet.selectServer({ id: 'localhost', name: 'Localhost' });
+            }
+            closeModal();
+            await fleet.loadAndSyncServers();
+          } catch (err: any) {
+            showToast(`Ошибка удаления: ${err.message}`, 'error');
+          }
         }
-        closeModal();
-        await fleet.loadAndSyncServers();
-      } catch (err: any) {
-        showToast(`Ошибка удаления: ${err.message}`, 'error');
-      }
-    });
+      })
+    );
   }
 }

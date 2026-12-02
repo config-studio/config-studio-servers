@@ -24,6 +24,7 @@ export function registerSidebarPanel(): void {
     render: (container: HTMLElement) => {
       (container as any)._csUnsub?.();
       (container as any)._csScrollCtrl?.destroy?.();
+      ((container as any)._csBtns || []).forEach((b: any) => b?.destroy?.());
       container.innerHTML = '';
       const panel = document.createElement('div');
       panel.className = 'cs-fleet-sidebar-container';
@@ -31,32 +32,57 @@ export function registerSidebarPanel(): void {
       panel.innerHTML = `
         <div class="cs-fleet-sidebar-header">
           <span style="font-weight:700;font-size:12px;">Узлы инвентаря</span>
-          <div style="display:flex;gap:6px;">
-            <button class="cs-fleet-btn-secondary" id="cs-fleet-sidebar-import-links-btn" title="Пакетный импорт ссылок cs-agent://" style="padding:4px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-              ${ICONS.link} <span>Импорт</span>
-            </button>
-            <button class="cs-fleet-btn-secondary" id="cs-fleet-sidebar-batch-btn" title="Массовая установка агента по SSH" style="padding:4px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-              ${ICONS.agent} <span>Массовая уст.</span>
-            </button>
-            <button class="cs-fleet-add-btn" id="cs-fleet-sidebar-add-btn">${ICONS.plus} <span>Добавить</span></button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <div id="cs-fleet-sidebar-import-host"></div>
+            <div id="cs-fleet-sidebar-batch-host"></div>
+            <div id="cs-fleet-sidebar-add-host"></div>
           </div>
         </div>
         <div class="flex-1 min-h-0" id="cs-fleet-sidebar-scroll-host"></div>
       `;
 
-      panel.querySelector('#cs-fleet-sidebar-import-links-btn')?.addEventListener('click', () => {
-        openBatchImportLinksModal();
-      });
-
-      panel.querySelector('#cs-fleet-sidebar-batch-btn')?.addEventListener('click', () => {
-        openBatchInstallModal();
-      });
-
-      panel.querySelector('#cs-fleet-sidebar-add-btn')?.addEventListener('click', () => {
-        openEditModal(null);
-      });
+      const sidebarBtns: Array<{ destroy?: () => void }> = [];
+      const importHost = panel.querySelector('#cs-fleet-sidebar-import-host') as HTMLElement | null;
+      const batchHost = panel.querySelector('#cs-fleet-sidebar-batch-host') as HTMLElement | null;
+      const addHost = panel.querySelector('#cs-fleet-sidebar-add-host') as HTMLElement | null;
+      if (importHost) {
+        sidebarBtns.push(
+          window.ConfigStudio!.ui!.renderButton(importHost, {
+            label: 'Импорт',
+            iconHtml: ICONS.link,
+            title: 'Пакетный импорт ссылок cs-agent://',
+            variant: 'secondary',
+            size: 'xs',
+            onClick: () => openBatchImportLinksModal()
+          })
+        );
+      }
+      if (batchHost) {
+        sidebarBtns.push(
+          window.ConfigStudio!.ui!.renderButton(batchHost, {
+            label: 'Массовая уст.',
+            iconHtml: ICONS.agent,
+            title: 'Массовая установка агента по SSH',
+            variant: 'secondary',
+            size: 'xs',
+            onClick: () => openBatchInstallModal()
+          })
+        );
+      }
+      if (addHost) {
+        sidebarBtns.push(
+          window.ConfigStudio!.ui!.renderButton(addHost, {
+            label: 'Добавить',
+            iconHtml: ICONS.plus,
+            variant: 'primary',
+            size: 'xs',
+            onClick: () => openEditModal(null)
+          })
+        );
+      }
 
       const scrollHost = panel.querySelector('#cs-fleet-sidebar-scroll-host') as HTMLElement;
+      (container as any)._csBtns = sidebarBtns;
       const scrollCtrl = window.ConfigStudio?.ui?.renderScrollArea?.(scrollHost, {
         orientation: 'vertical',
         fillHeight: true

@@ -828,13 +828,7 @@ var ConfigStudioServersPlugin = (() => {
 
       <!-- Execution Progress & Live Log -->
       <div id="cs-batch-progress-section" style="display:none;flex-direction:column;gap:8px;border-top:1px solid var(--cs-srv-border);padding-top:10px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-          <span style="font-weight:600;color:var(--cs-srv-text-primary);" id="cs-batch-progress-label">\u0418\u043C\u043F\u043E\u0440\u0442 \u0443\u0437\u043B\u043E\u0432...</span>
-          <span style="font-family:monospace;color:var(--cs-srv-accent);font-weight:700;" id="cs-batch-progress-percent">0%</span>
-        </div>
-        <div style="width:100%;height:6px;background:var(--cs-srv-bg-subtle);border-radius:3px;overflow:hidden;border:1px solid var(--cs-srv-border);">
-          <div id="cs-batch-progress-bar" style="height:100%;width:0%;background:var(--cs-srv-accent);transition:width 0.2s ease;"></div>
-        </div>
+        <div id="cs-batch-progress-bar-host"></div>
         <div id="cs-batch-log-console-host" style="background:#0d1117;border-radius:6px;"></div>
       </div>
   `;
@@ -843,19 +837,34 @@ var ConfigStudioServersPlugin = (() => {
         \u0413\u043E\u0442\u043E\u0432\u043E \u043A \u0438\u043C\u043F\u043E\u0440\u0442\u0443: 0 \u0443\u0437\u043B\u043E\u0432
       </div>
       <div style="display:flex;gap:8px;">
-        <button type="button" class="cs-fleet-btn-secondary cs-fleet-modal-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
-        <button type="button" class="cs-fleet-btn-primary" id="cs-batch-import-submit-btn" disabled style="display:inline-flex;align-items:center;gap:6px;">
-          ${ICONS.check} <span>\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432 \u0444\u043B\u043E\u0442</span>
-        </button>
+        <div id="cs-batch-links-cancel-host"></div>
+        <div id="cs-batch-import-submit-host"></div>
       </div>
   `;
-    const closeModal = () => {
+    const closeModal = async () => {
       if (isImporting) {
-        if (!confirm("\u0418\u043C\u043F\u043E\u0440\u0442 \u0443\u0437\u043B\u043E\u0432 \u043D\u0430\u0445\u043E\u0434\u0438\u0442\u0441\u044F \u0432 \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F. \u041F\u0440\u0435\u0440\u0432\u0430\u0442\u044C \u0437\u0430\u043A\u0440\u044B\u0442\u0438\u0435?")) return;
+        const msg = "\u0418\u043C\u043F\u043E\u0440\u0442 \u0443\u0437\u043B\u043E\u0432 \u043D\u0430\u0445\u043E\u0434\u0438\u0442\u0441\u044F \u0432 \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F. \u041F\u0440\u0435\u0440\u0432\u0430\u0442\u044C \u0437\u0430\u043A\u0440\u044B\u0442\u0438\u0435?";
+        const ok = typeof window.ConfigStudio?.ui?.confirm === "function" ? await window.ConfigStudio.ui.confirm({
+          title: "\u041F\u0440\u0435\u0440\u0432\u0430\u0442\u044C \u0438\u043C\u043F\u043E\u0440\u0442?",
+          message: msg,
+          confirmText: "\u041F\u0440\u0435\u0440\u0432\u0430\u0442\u044C",
+          cancelText: "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C",
+          variant: "warning"
+        }) : confirm(msg);
+        if (!ok) return;
       }
       modalCtrl.close();
     };
-    modalCtrl.footerEl.querySelector(".cs-fleet-modal-cancel")?.addEventListener("click", closeModal);
+    controllers.push(
+      window.ConfigStudio.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-batch-links-cancel-host"), {
+        label: "\u041E\u0442\u043C\u0435\u043D\u0430",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => {
+          void closeModal();
+        }
+      })
+    );
     const textarea = modal.querySelector("#cs-batch-links-textarea");
     const summaryEl = modal.querySelector("#cs-batch-parse-summary");
     const badgeEl = modal.querySelector("#cs-batch-count-badge");
@@ -863,9 +872,33 @@ var ConfigStudioServersPlugin = (() => {
     const previewTableHost = modal.querySelector("#cs-batch-preview-table-host");
     const selectedStatEl = modal.querySelector("#cs-batch-selected-stat");
     const footerInfoEl = modalCtrl.footerEl.querySelector("#cs-batch-footer-info");
-    const submitBtn = modalCtrl.footerEl.querySelector("#cs-batch-import-submit-btn");
     const groupInput = modal.querySelector("#cs-batch-group");
     const tagsInput = modal.querySelector("#cs-batch-tags");
+    const progressCtrl = window.ConfigStudio.ui.renderProgressBar(
+      modal.querySelector("#cs-batch-progress-bar-host"),
+      {
+        value: 0,
+        label: "\u0418\u043C\u043F\u043E\u0440\u0442 \u0443\u0437\u043B\u043E\u0432...",
+        showValue: true,
+        variant: "accent",
+        size: "sm"
+      }
+    );
+    controllers.push(progressCtrl);
+    const submitBtnCtrl = window.ConfigStudio.ui.renderButton(
+      modalCtrl.footerEl.querySelector("#cs-batch-import-submit-host"),
+      {
+        label: "\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432 \u0444\u043B\u043E\u0442",
+        iconHtml: ICONS.check,
+        variant: "primary",
+        size: "sm",
+        disabled: true,
+        onClick: () => {
+          void runBatchImport();
+        }
+      }
+    );
+    controllers.push(submitBtnCtrl);
     controllers.push(
       window.ConfigStudio.ui.renderDropdown(modal.querySelector("#cs-batch-conflict-mode-host"), {
         size: "sm",
@@ -881,9 +914,6 @@ var ConfigStudioServersPlugin = (() => {
       })
     );
     const progressSection = modal.querySelector("#cs-batch-progress-section");
-    const progressBar = modal.querySelector("#cs-batch-progress-bar");
-    const progressPercent = modal.querySelector("#cs-batch-progress-percent");
-    const progressLabel = modal.querySelector("#cs-batch-progress-label");
     const logScrollCtrl = window.ConfigStudio.ui.renderScrollArea(
       modal.querySelector("#cs-batch-log-console-host"),
       { orientation: "vertical", maxHeight: "120px" }
@@ -906,7 +936,7 @@ var ConfigStudioServersPlugin = (() => {
         previewSection.style.display = "none";
         badgeEl.style.display = "none";
         summaryEl.innerHTML = "<span>\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0438\u043B\u0438 \u0432\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0438 \u0434\u043B\u044F \u043F\u0440\u0435\u0434\u0432\u0430\u0440\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0433\u043E \u0430\u043D\u0430\u043B\u0438\u0437\u0430...</span>";
-        submitBtn.disabled = true;
+        submitBtnCtrl.setDisabled(true);
         footerInfoEl.textContent = "\u0413\u043E\u0442\u043E\u0432\u043E \u043A \u0438\u043C\u043F\u043E\u0440\u0442\u0443: 0 \u0443\u0437\u043B\u043E\u0432";
         return;
       }
@@ -1040,8 +1070,8 @@ var ConfigStudioServersPlugin = (() => {
       const selectedCount = parsedItems.filter((i) => i.selected).length;
       selectedStatEl.textContent = `${selectedCount} / ${parsedItems.length}`;
       footerInfoEl.textContent = `\u0413\u043E\u0442\u043E\u0432\u043E \u043A \u0438\u043C\u043F\u043E\u0440\u0442\u0443: ${selectedCount} \u0443\u0437\u043B\u043E\u0432`;
-      submitBtn.disabled = selectedCount === 0 || isImporting;
-      submitBtn.innerHTML = `${ICONS.check} <span>\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C ${selectedCount} \u0443\u0437\u043B\u043E\u0432</span>`;
+      submitBtnCtrl.setDisabled(selectedCount === 0 || isImporting);
+      submitBtnCtrl.setLabel(`\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C ${selectedCount} \u0443\u0437\u043B\u043E\u0432`);
     }
     async function pingItem(idx) {
       const item = parsedItems[idx];
@@ -1130,11 +1160,12 @@ cs-agent://cs_key_77743d5586e39415ec34721cfc1b31b7:KRSXG5CTMVRXEZLU@192.168.1.10
 cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.103:9085/?roots=/data/db#prod-database-01`;
       updateParsedView();
     });
-    submitBtn.addEventListener("click", async () => {
+    async function runBatchImport() {
       const targets = parsedItems.filter((i) => i.selected);
       if (targets.length === 0 || isImporting) return;
       isImporting = true;
-      submitBtn.disabled = true;
+      submitBtnCtrl.setDisabled(true);
+      submitBtnCtrl.setLoading(true);
       progressSection.style.display = "flex";
       logConsole.innerHTML = "";
       const targetGroup = groupInput.value.trim() || "Agents";
@@ -1148,9 +1179,10 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       for (let i = 0; i < targets.length; i++) {
         const item = targets[i];
         const percent = Math.round((i + 1) / targets.length * 100);
-        progressBar.style.width = `${percent}%`;
-        progressPercent.textContent = `${percent}%`;
-        progressLabel.textContent = `\u0418\u043C\u043F\u043E\u0440\u0442 \u0443\u0437\u043B\u0430 ${i + 1} \u0438\u0437 ${targets.length}: ${item.nodeName}`;
+        progressCtrl.update({
+          value: percent,
+          label: `\u0418\u043C\u043F\u043E\u0440\u0442 \u0443\u0437\u043B\u0430 ${i + 1} \u0438\u0437 ${targets.length}: ${item.nodeName}`
+        });
         try {
           const vaultSecretId = `agent:${item.nodeId}`;
           const secretVal = JSON.stringify({
@@ -1198,13 +1230,15 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       }
       showToast(`\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043E ${successCount} \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u0432 \u0444\u043B\u043E\u0442!`, successCount > 0 ? "success" : "error");
       isImporting = false;
-      submitBtn.innerHTML = `${ICONS.check} <span>\u0413\u043E\u0442\u043E\u0432\u043E</span>`;
+      submitBtnCtrl.setLoading(false);
+      submitBtnCtrl.setLabel("\u0413\u043E\u0442\u043E\u0432\u043E");
+      submitBtnCtrl.setDisabled(false);
       setTimeout(() => {
         if (failCount === 0) {
-          closeModal();
+          void closeModal();
         }
       }, 1500);
-    });
+    }
   }
 
   // src/yaml.ts
@@ -1293,6 +1327,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     }
     let isHttpsChecked = Boolean(initialHttps);
     let httpsToggleCtrl = null;
+    let copyLinkCtrl = null;
     const modalCtrl = window.ConfigStudio.ui.renderModal({
       title: isNew ? "\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Agent" : `\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Agent \u2014 ${srv.name || srv.id}`,
       size: "lg",
@@ -1303,6 +1338,10 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       onClose: () => {
         try {
           httpsToggleCtrl?.destroy();
+        } catch (_) {
+        }
+        try {
+          copyLinkCtrl?.destroy();
         } catch (_) {
         }
       }
@@ -1318,9 +1357,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
             <span>1-Click \u0418\u043C\u043F\u043E\u0440\u0442 \u043F\u043E \u0441\u0441\u044B\u043B\u043A\u0435 \u0430\u0433\u0435\u043D\u0442\u0430 (cs-agent://)</span>
           </div>
           <div style="display:flex;gap:12px;align-items:center;">
-            <button type="button" id="cs-manual-copy-link-btn" title="\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432\u0441\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043A\u0430\u043A \u0441\u0441\u044B\u043B\u043A\u0443 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F cs-agent://" style="background:none;border:none;color:#38bdf8;cursor:pointer;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;padding:0;">
-              \u{1F4CB} \u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u0441\u044B\u043B\u043A\u0443 cs-agent://
-            </button>
+            <div id="cs-manual-copy-link-host"></div>
             <button type="button" id="cs-manual-switch-to-batch-btn" title="\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u0430\u0447\u043A\u0443 \u0441\u0441\u044B\u043B\u043E\u043A cs-agent:// \u0441\u0440\u0430\u0437\u0443" style="background:none;border:none;color:var(--cs-srv-accent);cursor:pointer;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;padding:0;font-weight:600;">
               ${ICONS.link} \u041F\u0430\u043A\u0435\u0442\u043D\u044B\u0439 \u0438\u043C\u043F\u043E\u0440\u0442 \u0441\u0441\u044B\u043B\u043E\u043A...
             </button>
@@ -1466,7 +1503,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     const importInput = modal.querySelector("#cs-manual-import-link");
     const importBtn = modal.querySelector("#cs-manual-import-btn");
     const importStatusEl = modal.querySelector("#cs-manual-import-status");
-    const copyLinkBtn = modal.querySelector("#cs-manual-copy-link-btn");
     const nodeIdInput = modal.querySelector("#cs-manual-node-id");
     const nodeNameInput = modal.querySelector("#cs-manual-node-name");
     const hostInput = modal.querySelector("#cs-manual-host");
@@ -1556,7 +1592,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         handleImportFromLink(val);
       }
     });
-    copyLinkBtn.addEventListener("click", async () => {
+    const copyLinkHost = modal.querySelector("#cs-manual-copy-link-host");
+    const buildCurrentAgentLink = () => {
       const host = hostInput.value.trim() || "127.0.0.1";
       const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
       const isHttps = isHttpsChecked;
@@ -1565,7 +1602,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       const rawRoots = rootsInput.value.split(",").map((r) => r.trim()).filter(Boolean);
       const nodeName = nodeNameInput ? nodeNameInput.value.trim() : srv?.name || host;
       const nodeId = nodeIdInput ? sanitizeServerId(nodeIdInput.value) : srv?.id || "node";
-      const link = formatAgentConnectionLink({
+      return formatAgentConnectionLink({
         keyId,
         secret,
         host,
@@ -1575,23 +1612,21 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         nodeName,
         nodeId
       });
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(link);
-        } else {
-          const ta = document.createElement("textarea");
-          ta.value = link;
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand("copy");
-          ta.remove();
+    };
+    if (copyLinkHost && typeof window.ConfigStudio?.ui?.renderCopyButton === "function") {
+      copyLinkCtrl = window.ConfigStudio.ui.renderCopyButton(copyLinkHost, {
+        value: () => buildCurrentAgentLink(),
+        label: "\u{1F4CB} \u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u0441\u044B\u043B\u043A\u0443 cs-agent://",
+        copiedLabel: "\u2713 \u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E",
+        title: "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432\u0441\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043A\u0430\u043A \u0441\u0441\u044B\u043B\u043A\u0443 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F cs-agent://",
+        variant: "ghost",
+        size: "xs",
+        onCopied: (link) => {
+          showToast("\u0421\u0441\u044B\u043B\u043A\u0430 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F cs-agent:// \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0430 \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430!", "success");
+          importStatusEl.innerHTML = `<span style="color:#38bdf8;">\u2713 \u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E: <code style="word-break:break-all;">${escapeHtml(link)}</code></span>`;
         }
-        showToast("\u0421\u0441\u044B\u043B\u043A\u0430 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F cs-agent:// \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0430 \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430!", "success");
-        importStatusEl.innerHTML = `<span style="color:#38bdf8;">\u2713 \u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E: <code style="word-break:break-all;">${escapeHtml(link)}</code></span>`;
-      } catch (err) {
-        showToast(`\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C: ${err.message}`, "error");
-      }
-    });
+      });
+    }
     hostInput.addEventListener("input", updateLivePreviews);
     portInput.addEventListener("input", updateLivePreviews);
     rootsInput.addEventListener("input", updateLivePreviews);
@@ -2212,48 +2247,47 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
               \u0414\u0438\u043D\u0430\u043C\u0438\u0447\u0435\u0441\u043A\u0438\u0439 URL: http://{host}:${srv.connection?.agent?.port || 8085}
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
-              <button type="button" class="cs-fleet-btn-secondary" id="cs-modal-manual-agent-btn" style="padding:5px 12px;font-size:11.5px;display:inline-flex;align-items:center;gap:6px;" title="\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 IP, \u043F\u043E\u0440\u0442\u0430, API Key \u0438 TOTP \u0441\u0435\u043A\u0440\u0435\u0442\u0430">
-                ${ICONS.key} <span>\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430...</span>
-              </button>
-              ${!isNew && (srv.sshHostRef || srv.connection?.ssh?.host) ? `
-                <button type="button" class="cs-fleet-btn-secondary" id="cs-modal-install-agent-btn" style="padding:5px 12px;font-size:11.5px;display:inline-flex;align-items:center;gap:6px;">
-                  ${ICONS.agent} <span>1-Click \u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442</span>
-                </button>
-              ` : ""}
+              <div id="cs-modal-manual-agent-host"></div>
+              ${!isNew && (srv.sshHostRef || srv.connection?.ssh?.host) ? `<div id="cs-modal-install-agent-host"></div>` : ""}
             </div>
           </div>
         </div>
       </div>
 
-      <div>
-        <div class="cs-fleet-collapsible-header" id="srv-extra-toggle">
-          <span>\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B (\u0433\u0440\u0443\u043F\u043F\u0430, \u0442\u0435\u0433\u0438)</span>
-          <span id="srv-extra-arrow">\u25BE</span>
-        </div>
-        <div id="srv-extra-content" style="display:none;margin-top:10px;flex-direction:column;gap:12px;">
-          <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
-            <div class="cs-fleet-form-group">
-              <label class="cs-fleet-form-label">\u0413\u0440\u0443\u043F\u043F\u0430 / \u041E\u043A\u0440\u0443\u0436\u0435\u043D\u0438\u0435</label>
-              <input type="text" class="cs-fleet-form-input" id="srv-group" value="${escapeHtml(srv.group || "default")}" placeholder="production" />
-            </div>
-            <div class="cs-fleet-form-group">
-              <label class="cs-fleet-form-label">\u0422\u0435\u0433\u0438 (\u0447\u0435\u0440\u0435\u0437 \u0437\u0430\u043F\u044F\u0442\u0443\u044E)</label>
-              <input type="text" class="cs-fleet-form-input" id="srv-tags" value="${escapeHtml((srv.tags || []).join(", "))}" placeholder="linux, web" />
-            </div>
-          </div>
-          <div id="srv-rollout-canary-host"></div>
-        </div>
-      </div>
+      <div id="srv-extra-collapsible-host"></div>
   `;
     modalCtrl.footerEl.innerHTML = `
-      <div>
-        ${!isNew && srv.id !== "localhost" ? '<button class="cs-fleet-btn-danger" id="cs-fleet-delete-btn">\u0423\u0434\u0430\u043B\u0438\u0442\u044C</button>' : ""}
-      </div>
+      <div id="cs-fleet-delete-host"></div>
       <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-fleet-cancel-btn">\u041E\u0442\u043C\u0435\u043D\u0430</button>
-        <button class="cs-fleet-btn-primary" id="cs-fleet-save-btn">${isNew ? "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0443\u0437\u0435\u043B" : "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C"}</button>
+        <div id="cs-fleet-cancel-host"></div>
+        <div id="cs-fleet-save-host"></div>
       </div>
   `;
+    let validationCallout = null;
+    const extraCollapsibleHost = modal.querySelector("#srv-extra-collapsible-host");
+    if (extraCollapsibleHost) {
+      const extraCtrl = window.ConfigStudio.ui.renderCollapsible(extraCollapsibleHost, {
+        title: "\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B (\u0433\u0440\u0443\u043F\u043F\u0430, \u0442\u0435\u0433\u0438)",
+        defaultOpen: false,
+        variant: "subtle",
+        dense: true
+      });
+      activeDropdownControllers.push(extraCtrl);
+      extraCtrl.contentEl.style.cssText = "display:flex;flex-direction:column;gap:12px;";
+      extraCtrl.contentEl.innerHTML = `
+      <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">\u0413\u0440\u0443\u043F\u043F\u0430 / \u041E\u043A\u0440\u0443\u0436\u0435\u043D\u0438\u0435</label>
+          <input type="text" class="cs-fleet-form-input" id="srv-group" value="${escapeHtml(srv.group || "default")}" placeholder="production" />
+        </div>
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">\u0422\u0435\u0433\u0438 (\u0447\u0435\u0440\u0435\u0437 \u0437\u0430\u043F\u044F\u0442\u0443\u044E)</label>
+          <input type="text" class="cs-fleet-form-input" id="srv-tags" value="${escapeHtml((srv.tags || []).join(", "))}" placeholder="linux, web" />
+        </div>
+      </div>
+      <div id="srv-rollout-canary-host"></div>
+    `;
+    }
     activeDropdownControllers.push(
       window.ConfigStudio.ui.renderCheckbox(modal.querySelector("#srv-manual-save-core-host"), {
         checked: saveCoreChecked,
@@ -2470,167 +2504,201 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       });
       activeDropdownControllers.push(ctrl);
     }
-    const manualAgentBtn = modal.querySelector("#cs-modal-manual-agent-btn");
-    if (manualAgentBtn) {
-      manualAgentBtn.addEventListener("click", () => {
-        closeModal();
-        openManualAgentModal(srv);
-      });
+    const manualAgentHost = modal.querySelector("#cs-modal-manual-agent-host");
+    if (manualAgentHost) {
+      activeDropdownControllers.push(
+        window.ConfigStudio.ui.renderButton(manualAgentHost, {
+          label: "\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430...",
+          iconHtml: ICONS.key,
+          title: "\u0420\u0443\u0447\u043D\u0430\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 IP, \u043F\u043E\u0440\u0442\u0430, API Key \u0438 TOTP \u0441\u0435\u043A\u0440\u0435\u0442\u0430",
+          variant: "secondary",
+          size: "xs",
+          onClick: () => {
+            closeModal();
+            openManualAgentModal(srv);
+          }
+        })
+      );
     }
-    const instBtn = modal.querySelector("#cs-modal-install-agent-btn");
-    if (instBtn) {
-      instBtn.addEventListener("click", () => {
-        closeModal();
-        openInstallAgentDialog(srv);
-      });
-    }
-    const extraToggle = modal.querySelector("#srv-extra-toggle");
-    const extraContent = modal.querySelector("#srv-extra-content");
-    const extraArrow = modal.querySelector("#srv-extra-arrow");
-    if (extraToggle && extraContent) {
-      let isExtraOpen = false;
-      extraToggle.addEventListener("click", () => {
-        isExtraOpen = !isExtraOpen;
-        extraContent.style.display = isExtraOpen ? "flex" : "none";
-        if (extraArrow) extraArrow.textContent = isExtraOpen ? "\u25B4" : "\u25BE";
-      });
+    const instBtnHost = modal.querySelector("#cs-modal-install-agent-host");
+    if (instBtnHost) {
+      activeDropdownControllers.push(
+        window.ConfigStudio.ui.renderButton(instBtnHost, {
+          label: "1-Click \u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0430\u0433\u0435\u043D\u0442",
+          iconHtml: ICONS.agent,
+          variant: "secondary",
+          size: "xs",
+          onClick: () => {
+            closeModal();
+            openInstallAgentDialog(srv);
+          }
+        })
+      );
     }
     function closeModal() {
+      validationCallout?.destroy?.();
+      validationCallout = null;
       modalCtrl.close();
     }
-    modalCtrl.footerEl.querySelector("#cs-fleet-cancel-btn")?.addEventListener("click", closeModal);
-    modalCtrl.footerEl.querySelector("#cs-fleet-save-btn")?.addEventListener("click", async () => {
-      const idInput = modal.querySelector("#srv-id");
-      const nameInput = modal.querySelector("#srv-name");
-      const groupInput = modal.querySelector("#srv-group");
-      const tagsInput = modal.querySelector("#srv-tags");
-      const agentEnabled = agentEnabledChecked;
-      const agentPort = parseInt(modal.querySelector("#srv-agent-port")?.value, 10) || 8085;
-      const canaryChecked = canaryCheckedState;
-      if (idInput && isNew) srv.id = idInput.value.trim();
-      if (nameInput) srv.name = nameInput.value.trim();
-      if (groupInput) srv.group = groupInput.value.trim() || "default";
-      if (tagsInput) {
-        srv.tags = tagsInput.value.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
-      }
-      srv.connection = srv.connection || {};
-      srv.connection.agent = srv.connection.agent || {};
-      srv.connection.agent.enabled = agentEnabled;
-      srv.connection.agent.port = agentPort;
-      srv.rollout = srv.rollout || {};
-      srv.rollout.canary = canaryChecked;
-      const isManual = modal.querySelector("#srv-manual-ssh-container")?.style.display === "block";
-      if (isManual) {
-        const mHost = modal.querySelector("#srv-manual-host")?.value.trim();
-        const mPort = parseInt(modal.querySelector("#srv-manual-port")?.value, 10) || 22;
-        const mUser = modal.querySelector("#srv-manual-user")?.value.trim() || "root";
-        const saveCore = saveCoreChecked;
-        if (!mHost) {
-          showToast("\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0445\u043E\u0441\u0442 \u0438\u043B\u0438 IP \u0434\u043B\u044F SSH", "error");
-          return;
-        }
-        srv.sshHostRef = "";
-        srv.host = mHost;
-        srv.port = mPort;
-        srv.user = mUser;
-        srv.identity = manualSecretVal;
-        srv.connection = srv.connection || {};
-        srv.connection.ssh = {
-          enabled: true,
-          host: mHost,
-          port: mPort,
-          user: mUser,
-          identity: manualSecretVal
-        };
-        if (saveCore) {
-          try {
-            const newCoreHost = {
-              id: srv.id,
-              name: srv.name || srv.id,
+    activeDropdownControllers.push(
+      window.ConfigStudio.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-fleet-cancel-host"), {
+        label: "\u041E\u0442\u043C\u0435\u043D\u0430",
+        variant: "secondary",
+        size: "sm",
+        onClick: closeModal
+      }),
+      window.ConfigStudio.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-fleet-save-host"), {
+        label: isNew ? "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0443\u0437\u0435\u043B" : "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
+        variant: "primary",
+        size: "sm",
+        onClick: async () => {
+          const idInput = modal.querySelector("#srv-id");
+          const nameInput = modal.querySelector("#srv-name");
+          const groupInput = modal.querySelector("#srv-group");
+          const tagsInput = modal.querySelector("#srv-tags");
+          const agentEnabled = agentEnabledChecked;
+          const agentPort = parseInt(modal.querySelector("#srv-agent-port")?.value, 10) || 8085;
+          const canaryChecked = canaryCheckedState;
+          if (idInput && isNew) srv.id = idInput.value.trim();
+          if (nameInput) srv.name = nameInput.value.trim();
+          if (groupInput) srv.group = groupInput.value.trim() || "default";
+          if (tagsInput) {
+            srv.tags = tagsInput.value.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
+          }
+          srv.connection = srv.connection || {};
+          srv.connection.agent = srv.connection.agent || {};
+          srv.connection.agent.enabled = agentEnabled;
+          srv.connection.agent.port = agentPort;
+          srv.rollout = srv.rollout || {};
+          srv.rollout.canary = canaryChecked;
+          const isManual = modal.querySelector("#srv-manual-ssh-container")?.style.display === "block";
+          if (isManual) {
+            const mHost = modal.querySelector("#srv-manual-host")?.value.trim();
+            const mPort = parseInt(modal.querySelector("#srv-manual-port")?.value, 10) || 22;
+            const mUser = modal.querySelector("#srv-manual-user")?.value.trim() || "root";
+            const saveCore = saveCoreChecked;
+            if (!mHost) {
+              showToast("\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u0445\u043E\u0441\u0442 \u0438\u043B\u0438 IP \u0434\u043B\u044F SSH", "error");
+              return;
+            }
+            srv.sshHostRef = "";
+            srv.host = mHost;
+            srv.port = mPort;
+            srv.user = mUser;
+            srv.identity = manualSecretVal;
+            srv.connection = srv.connection || {};
+            srv.connection.ssh = {
+              enabled: true,
               host: mHost,
               port: mPort,
               user: mUser,
-              identityId: manualSecretVal,
-              authType: manualSecretVal ? "vault" : "none",
-              group: srv.group || "default",
-              tags: srv.tags || []
+              identity: manualSecretVal
             };
-            if (window.ConfigStudio?.ssh?.save) {
-              await window.ConfigStudio.ssh.save(newCoreHost);
-            } else {
-              await fetch("/api/hosts", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-ConfigStudio-Web": "1" },
-                body: JSON.stringify(newCoreHost)
-              });
+            if (saveCore) {
+              try {
+                const newCoreHost = {
+                  id: srv.id,
+                  name: srv.name || srv.id,
+                  host: mHost,
+                  port: mPort,
+                  user: mUser,
+                  identityId: manualSecretVal,
+                  authType: manualSecretVal ? "vault" : "none",
+                  group: srv.group || "default",
+                  tags: srv.tags || []
+                };
+                if (window.ConfigStudio?.ssh?.save) {
+                  await window.ConfigStudio.ssh.save(newCoreHost);
+                } else {
+                  await fetch("/api/hosts", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-ConfigStudio-Web": "1" },
+                    body: JSON.stringify(newCoreHost)
+                  });
+                }
+              } catch (e) {
+                console.warn("[Fleet] Failed to sync manual host to core:", e);
+              }
             }
-          } catch (e) {
-            console.warn("[Fleet] Failed to sync manual host to core:", e);
+          } else if (srv.sshHostRef) {
+            const selectedHost = coreHosts.find((h) => h.id === srv.sshHostRef);
+            if (selectedHost) {
+              const hAddr = selectedHost.host || selectedHost.address || "";
+              const hPort = selectedHost.port || 22;
+              const hUser = selectedHost.user || selectedHost.username || "root";
+              const hIdent = selectedHost.identityId || "";
+              srv.connection = srv.connection || {};
+              srv.connection.ssh = { enabled: true, host: hAddr, port: hPort, user: hUser, identity: hIdent };
+              srv.host = hAddr;
+              srv.port = hPort;
+              srv.user = hUser;
+              srv.identity = hIdent;
+            }
+          }
+          if (agentEnabled && !srv.connection.agent?.url) {
+            const h = srv.connection.ssh?.host || srv.host;
+            if (h) {
+              srv.connection = srv.connection || {};
+              srv.connection.agent = srv.connection.agent || {};
+              srv.connection.agent.url = `http://${h}:${agentPort}`;
+            }
+          }
+          const validation = validateServerConfig(srv);
+          if (!validation.valid) {
+            const errBanner = modal.querySelector("#cs-fleet-validation-error");
+            if (errBanner) {
+              validationCallout?.destroy?.();
+              validationCallout = window.ConfigStudio?.ui?.renderCallout?.(errBanner, {
+                variant: "error",
+                message: validation.error || "\u041E\u0448\u0438\u0431\u043A\u0430 \u0432\u0430\u043B\u0438\u0434\u0430\u0446\u0438\u0438"
+              }) || null;
+            }
+            showToast(validation.error || "\u041E\u0448\u0438\u0431\u043A\u0430 \u0432\u0430\u043B\u0438\u0434\u0430\u0446\u0438\u0438", "error");
+            return;
+          }
+          if (!srv.name) srv.name = srv.id;
+          try {
+            await saveServer(srv);
+            showToast(`\u0423\u0437\u0435\u043B ${srv.name} \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D`, "success");
+            closeModal();
+            await fleet.loadAndSyncServers();
+          } catch (err) {
+            showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F: ${err.message}`, "error");
           }
         }
-      } else if (srv.sshHostRef) {
-        const selectedHost = coreHosts.find((h) => h.id === srv.sshHostRef);
-        if (selectedHost) {
-          const hAddr = selectedHost.host || selectedHost.address || "";
-          const hPort = selectedHost.port || 22;
-          const hUser = selectedHost.user || selectedHost.username || "root";
-          const hIdent = selectedHost.identityId || "";
-          srv.connection = srv.connection || {};
-          srv.connection.ssh = { enabled: true, host: hAddr, port: hPort, user: hUser, identity: hIdent };
-          srv.host = hAddr;
-          srv.port = hPort;
-          srv.user = hUser;
-          srv.identity = hIdent;
-        }
-      }
-      if (agentEnabled && !srv.connection.agent?.url) {
-        const h = srv.connection.ssh?.host || srv.host;
-        if (h) {
-          srv.connection = srv.connection || {};
-          srv.connection.agent = srv.connection.agent || {};
-          srv.connection.agent.url = `http://${h}:${agentPort}`;
-        }
-      }
-      const validation = validateServerConfig(srv);
-      if (!validation.valid) {
-        const errBanner = modal.querySelector("#cs-fleet-validation-error");
-        if (errBanner) {
-          errBanner.innerHTML = `
-          <div style="background:rgba(239,68,68,0.15);border:1px solid #ef4444;border-radius:8px;padding:10px 12px;color:#fca5a5;font-size:12px;display:flex;align-items:center;gap:8px;">
-            <span>${ICONS.warning}</span>
-            <span>${escapeHtml(validation.error || "\u041E\u0448\u0438\u0431\u043A\u0430 \u0432\u0430\u043B\u0438\u0434\u0430\u0446\u0438\u0438")}</span>
-          </div>
-        `;
-        }
-        showToast(validation.error || "\u041E\u0448\u0438\u0431\u043A\u0430 \u0432\u0430\u043B\u0438\u0434\u0430\u0446\u0438\u0438", "error");
-        return;
-      }
-      if (!srv.name) srv.name = srv.id;
-      try {
-        await saveServer(srv);
-        showToast(`\u0423\u0437\u0435\u043B ${srv.name} \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D`, "success");
-        closeModal();
-        await fleet.loadAndSyncServers();
-      } catch (err) {
-        showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F: ${err.message}`, "error");
-      }
-    });
-    const delBtn = modalCtrl.footerEl.querySelector("#cs-fleet-delete-btn");
-    if (delBtn) {
-      delBtn.addEventListener("click", async () => {
-        if (!confirm(`\u0412\u044B \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u0445\u043E\u0442\u0438\u0442\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0443\u0437\u0435\u043B "${srv.name}" \u0438\u0437 servers.yaml?`)) return;
-        try {
-          await deleteServer(srv.id);
-          showToast(`\u0423\u0437\u0435\u043B ${srv.name} \u0443\u0434\u0430\u043B\u0435\u043D`, "info");
-          if (store.getActiveServerId() === srv.id) {
-            fleet.selectServer({ id: "localhost", name: "Localhost" });
+      })
+    );
+    const delHost = modalCtrl.footerEl.querySelector("#cs-fleet-delete-host");
+    if (delHost && !isNew && srv.id !== "localhost") {
+      activeDropdownControllers.push(
+        window.ConfigStudio.ui.renderButton(delHost, {
+          label: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+          variant: "danger",
+          size: "sm",
+          onClick: async () => {
+            const message = `\u0412\u044B \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u0445\u043E\u0442\u0438\u0442\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0443\u0437\u0435\u043B "${srv.name}" \u0438\u0437 servers.yaml?`;
+            const confirmed = typeof window.ConfigStudio?.ui?.confirm === "function" ? await window.ConfigStudio.ui.confirm({
+              title: "\u0423\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0443\u0437\u043B\u0430",
+              message,
+              confirmText: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+              cancelText: "\u041E\u0442\u043C\u0435\u043D\u0430",
+              variant: "danger"
+            }) : confirm(message);
+            if (!confirmed) return;
+            try {
+              await deleteServer(srv.id);
+              showToast(`\u0423\u0437\u0435\u043B ${srv.name} \u0443\u0434\u0430\u043B\u0435\u043D`, "info");
+              if (store.getActiveServerId() === srv.id) {
+                fleet.selectServer({ id: "localhost", name: "Localhost" });
+              }
+              closeModal();
+              await fleet.loadAndSyncServers();
+            } catch (err) {
+              showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u044F: ${err.message}`, "error");
+            }
           }
-          closeModal();
-          await fleet.loadAndSyncServers();
-        } catch (err) {
-          showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u044F: ${err.message}`, "error");
-        }
-      });
+        })
+      );
     }
   }
 
@@ -2880,15 +2948,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
 
       <!-- Execution Progress Section (Hidden initially) -->
       <div id="cs-batch-progress-section" style="display:none;flex-direction:column;gap:10px;border-top:1px solid var(--cs-srv-border);padding-top:12px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-          <span style="font-weight:600;color:var(--cs-srv-text-primary);" id="cs-batch-progress-title">\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u0440\u0430\u0437\u0432\u0435\u0440\u0442\u044B\u0432\u0430\u043D\u0438\u044F...</span>
-          <span style="font-family:monospace;color:var(--cs-srv-accent);font-weight:700;" id="cs-batch-progress-stats">0 / ${selectedMap.size} (0%)</span>
-        </div>
-
-        <!-- Progress Bar -->
-        <div style="width:100%;height:6px;background:var(--cs-srv-bg-subtle);border-radius:3px;overflow:hidden;border:1px solid var(--cs-srv-border);">
-          <div id="cs-batch-progress-bar" style="height:100%;width:0%;background:var(--cs-srv-accent);transition:width 0.25s ease;"></div>
-        </div>
+        <div id="cs-batch-progress-bar-host"></div>
 
         <!-- Live Host Execution Cards -->
         <div id="cs-batch-execution-list-host"></div>
@@ -2899,10 +2959,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         \u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0446\u0435\u043B\u0435\u0432\u044B\u0435 \u0441\u0435\u0440\u0432\u0435\u0440\u044B \u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443\xBB.
       </div>
       <div style="display:flex;gap:8px;">
-        <button class="cs-fleet-btn-secondary" id="cs-batch-close-btn">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button>
-        <button class="cs-fleet-btn-primary" id="cs-batch-run-btn" style="display:inline-flex;align-items:center;gap:6px;">
-          ${ICONS.agent} <span>\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443 (${selectedMap.size})</span>
-        </button>
+        <div id="cs-batch-close-host"></div>
+        <div id="cs-batch-run-host"></div>
       </div>
   `;
     uiControllers.push(
@@ -2944,11 +3002,42 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     const targetListEl = targetScrollCtrl.contentEl;
     targetListEl.style.cssText = "padding:6px;display:flex;flex-direction:column;gap:4px;";
     const selectedCountEl = modal.querySelector("#cs-batch-selected-count");
-    const runBtn = modalCtrl.footerEl.querySelector("#cs-batch-run-btn");
-    const closeBtn = modalCtrl.footerEl.querySelector("#cs-batch-close-btn");
+    const closeHost = modalCtrl.footerEl.querySelector("#cs-batch-close-host");
+    const runHost = modalCtrl.footerEl.querySelector("#cs-batch-run-host");
     const progressSection = modal.querySelector("#cs-batch-progress-section");
-    const progressBar = modal.querySelector("#cs-batch-progress-bar");
-    const progressStats = modal.querySelector("#cs-batch-progress-stats");
+    let finishedDone = false;
+    const progressCtrl = window.ConfigStudio.ui.renderProgressBar(
+      modal.querySelector("#cs-batch-progress-bar-host"),
+      {
+        value: 0,
+        label: "\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u0440\u0430\u0437\u0432\u0435\u0440\u0442\u044B\u0432\u0430\u043D\u0438\u044F...",
+        valueLabel: `0 / ${selectedMap.size} (0%)`,
+        showValue: true,
+        variant: "accent",
+        size: "sm"
+      }
+    );
+    const closeBtnCtrl = window.ConfigStudio.ui.renderButton(closeHost, {
+      label: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
+      variant: "secondary",
+      size: "sm",
+      onClick: () => closeModal()
+    });
+    const runBtnCtrl = window.ConfigStudio.ui.renderButton(runHost, {
+      label: `\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443 (${selectedMap.size})`,
+      iconHtml: ICONS.agent,
+      variant: "primary",
+      size: "sm",
+      disabled: selectedMap.size === 0,
+      onClick: () => {
+        if (finishedDone) {
+          closeModal();
+        } else {
+          void startBatchInstall();
+        }
+      }
+    });
+    uiControllers.push(progressCtrl, closeBtnCtrl, runBtnCtrl);
     const execScrollCtrl = window.ConfigStudio.ui.renderScrollArea(
       modal.querySelector("#cs-batch-execution-list-host"),
       { orientation: "vertical", maxHeight: "240px" }
@@ -2959,8 +3048,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     const statusHint = modalCtrl.footerEl.querySelector("#cs-batch-status-hint");
     function updateSelectionView() {
       selectedCountEl.textContent = String(selectedMap.size);
-      runBtn.innerHTML = `${ICONS.agent} <span>\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443 (${selectedMap.size})</span>`;
-      runBtn.disabled = selectedMap.size === 0;
+      runBtnCtrl.setLabel(`\u041D\u0430\u0447\u0430\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443 (${selectedMap.size})`);
+      runBtnCtrl.setDisabled(selectedMap.size === 0);
       modal.querySelectorAll(".cs-batch-host-item").forEach((row) => {
         const id = row.getAttribute("data-id");
         const isSel = id ? selectedMap.has(id) : false;
@@ -3050,7 +3139,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       }
       modalCtrl.close();
     }
-    closeBtn?.addEventListener("click", closeModal);
     modal.querySelector("#cs-batch-switch-to-links")?.addEventListener("click", (e) => {
       e.preventDefault();
       closeModal();
@@ -3114,11 +3202,12 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         }
       }
     }
-    runBtn.addEventListener("click", async () => {
+    async function startBatchInstall() {
       if (selectedMap.size === 0 || isRunning) return;
       isRunning = true;
-      runBtn.disabled = true;
-      runBtn.innerHTML = `<span>\u23F3 \u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430...</span>`;
+      runBtnCtrl.setDisabled(true);
+      runBtnCtrl.setLoading(true);
+      runBtnCtrl.setLabel("\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430...");
       statusHint.textContent = "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \u043F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u043E\u0435 \u0440\u0430\u0437\u0432\u0435\u0440\u0442\u044B\u0432\u0430\u043D\u0438\u0435 \u0430\u0433\u0435\u043D\u0442\u043E\u0432...";
       modal.querySelector("#cs-batch-settings-card").style.display = "none";
       modal.querySelector("#cs-batch-target-header").style.display = "none";
@@ -3164,8 +3253,11 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           }
         }
         const pct = totalCount > 0 ? Math.round(completedCount / totalCount * 100) : 0;
-        progressBar.style.width = `${pct}%`;
-        progressStats.textContent = `${completedCount} / ${totalCount} (${pct}%) \u2022 \u2713 ${successCount} | \u2717 ${errorCount} | \u2014 ${skippedCount}`;
+        progressCtrl.update({
+          value: pct,
+          valueLabel: `${completedCount} / ${totalCount} (${pct}%) \u2022 \u2713 ${successCount} | \u2717 ${errorCount} | \u2014 ${skippedCount}`,
+          variant: errorCount > 0 ? "warning" : "accent"
+        });
       }
       updateOverallProgress();
       const params = new URLSearchParams();
@@ -3195,11 +3287,12 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         isDone = true;
         try {
           const summary = JSON.parse(dataStr);
-          progressBar.style.width = "100%";
-          closeBtn.style.display = "none";
-          runBtn.innerHTML = `<span>\u2713 \u0413\u043E\u0442\u043E\u0432\u043E</span>`;
-          runBtn.disabled = false;
-          runBtn.onclick = closeModal;
+          progressCtrl.update({ value: 100, variant: summary.failed > 0 ? "warning" : "success" });
+          closeHost.style.display = "none";
+          finishedDone = true;
+          runBtnCtrl.setLoading(false);
+          runBtnCtrl.setLabel("\u2713 \u0413\u043E\u0442\u043E\u0432\u043E");
+          runBtnCtrl.setDisabled(false);
           statusHint.textContent = `\u0413\u043E\u0442\u043E\u0432\u043E! \u0423\u0441\u043F\u0435\u0448\u043D\u043E: ${summary.success}, \u041E\u0448\u0438\u0431\u043E\u043A: ${summary.failed}, \u041F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E: ${summary.skipped}`;
           showToast(
             `\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430! \u0423\u0441\u043F\u0435\u0448\u043D\u043E: ${summary.success}, \u041E\u0448\u0438\u0431\u043E\u043A: ${summary.failed}`,
@@ -3228,10 +3321,11 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           batchAbortCtrl = null;
         }
         isRunning = false;
-        closeBtn.style.display = "none";
-        runBtn.innerHTML = `<span>\u0417\u0430\u043A\u0440\u044B\u0442\u044C</span>`;
-        runBtn.disabled = false;
-        runBtn.onclick = closeModal;
+        closeHost.style.display = "none";
+        finishedDone = true;
+        runBtnCtrl.setLoading(false);
+        runBtnCtrl.setLabel("\u0417\u0430\u043A\u0440\u044B\u0442\u044C");
+        runBtnCtrl.setDisabled(false);
         statusHint.textContent = "\u0421\u0432\u044F\u0437\u044C \u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u043C \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430.";
         fleet.loadAndSyncServers();
       }
@@ -3297,7 +3391,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           }
         }
       })();
-    });
+    }
   }
 
   // src/ui/rawYamlModal.ts
@@ -3328,42 +3422,61 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         console.warn("[servers] openCustomTab failed, falling back to modal:", err);
       }
     }
+    const controllers = [];
+    const cleanup = () => {
+      while (controllers.length > 0) controllers.pop()?.destroy?.();
+    };
     const modalCtrl = window.ConfigStudio.ui.renderModal({
       title: "\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 servers.yaml",
       size: "lg",
       height: "fixed",
       allowMaximize: true,
       showFooter: true,
-      footerJustify: "end"
+      footerJustify: "end",
+      onClose: cleanup
     });
     const modal = modalCtrl.bodyEl;
     modal.style.padding = "16px";
-    modal.innerHTML = `
-      <textarea id="cs-fleet-yaml-textarea" class="cs-fleet-form-textarea" rows="18" style="font-family:monospace;font-size:12px;background:var(--cs-srv-bg-base);color:var(--cs-srv-text-primary);">${escapeHtml(
-      rawContent
-    )}</textarea>
-  `;
+    modal.innerHTML = `<div id="cs-fleet-yaml-host"></div>`;
+    const yamlCtrl = window.ConfigStudio.ui.renderTextarea(modal.querySelector("#cs-fleet-yaml-host"), {
+      value: rawContent,
+      rows: 18,
+      className: "font-mono text-xs"
+    });
+    controllers.push(yamlCtrl);
     modalCtrl.footerEl.innerHTML = `
     <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
-      <button class="cs-fleet-btn-secondary" id="cs-fleet-yaml-cancel">\u041E\u0442\u043C\u0435\u043D\u0430</button>
-      <button class="cs-fleet-btn-primary" id="cs-fleet-yaml-save">\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C YAML</button>
+      <div id="cs-fleet-yaml-cancel-host"></div>
+      <div id="cs-fleet-yaml-save-host"></div>
     </div>
   `;
     function closeModal() {
       modalCtrl.close();
     }
-    modalCtrl.footerEl.querySelector("#cs-fleet-yaml-cancel")?.addEventListener("click", closeModal);
-    modalCtrl.footerEl.querySelector("#cs-fleet-yaml-save")?.addEventListener("click", async () => {
-      const newYaml = modal.querySelector("#cs-fleet-yaml-textarea").value;
-      try {
-        await saveRawYaml(newYaml);
-        showToast("servers.yaml \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D", "success");
-        closeModal();
-        await fleet.loadAndSyncServers();
-      } catch (err) {
-        showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F YAML: ${err.message}`, "error");
-      }
-    });
+    controllers.push(
+      window.ConfigStudio.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-fleet-yaml-cancel-host"), {
+        label: "\u041E\u0442\u043C\u0435\u043D\u0430",
+        variant: "secondary",
+        size: "sm",
+        onClick: closeModal
+      }),
+      window.ConfigStudio.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-fleet-yaml-save-host"), {
+        label: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C YAML",
+        variant: "primary",
+        size: "sm",
+        onClick: async () => {
+          const newYaml = yamlCtrl.getValue();
+          try {
+            await saveRawYaml(newYaml);
+            showToast("servers.yaml \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D", "success");
+            closeModal();
+            await fleet.loadAndSyncServers();
+          } catch (err) {
+            showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F YAML: ${err.message}`, "error");
+          }
+        }
+      })
+    );
   }
 
   // src/ui/headerSwitcher.ts
@@ -3605,34 +3718,62 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       render: (container) => {
         container._csUnsub?.();
         container._csScrollCtrl?.destroy?.();
+        (container._csBtns || []).forEach((b) => b?.destroy?.());
         container.innerHTML = "";
         const panel = document.createElement("div");
         panel.className = "cs-fleet-sidebar-container";
         panel.innerHTML = `
         <div class="cs-fleet-sidebar-header">
           <span style="font-weight:700;font-size:12px;">\u0423\u0437\u043B\u044B \u0438\u043D\u0432\u0435\u043D\u0442\u0430\u0440\u044F</span>
-          <div style="display:flex;gap:6px;">
-            <button class="cs-fleet-btn-secondary" id="cs-fleet-sidebar-import-links-btn" title="\u041F\u0430\u043A\u0435\u0442\u043D\u044B\u0439 \u0438\u043C\u043F\u043E\u0440\u0442 \u0441\u0441\u044B\u043B\u043E\u043A cs-agent://" style="padding:4px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-              ${ICONS.link} <span>\u0418\u043C\u043F\u043E\u0440\u0442</span>
-            </button>
-            <button class="cs-fleet-btn-secondary" id="cs-fleet-sidebar-batch-btn" title="\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 \u043F\u043E SSH" style="padding:4px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-              ${ICONS.agent} <span>\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442.</span>
-            </button>
-            <button class="cs-fleet-add-btn" id="cs-fleet-sidebar-add-btn">${ICONS.plus} <span>\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C</span></button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <div id="cs-fleet-sidebar-import-host"></div>
+            <div id="cs-fleet-sidebar-batch-host"></div>
+            <div id="cs-fleet-sidebar-add-host"></div>
           </div>
         </div>
         <div class="flex-1 min-h-0" id="cs-fleet-sidebar-scroll-host"></div>
       `;
-        panel.querySelector("#cs-fleet-sidebar-import-links-btn")?.addEventListener("click", () => {
-          openBatchImportLinksModal();
-        });
-        panel.querySelector("#cs-fleet-sidebar-batch-btn")?.addEventListener("click", () => {
-          openBatchInstallModal();
-        });
-        panel.querySelector("#cs-fleet-sidebar-add-btn")?.addEventListener("click", () => {
-          openEditModal(null);
-        });
+        const sidebarBtns = [];
+        const importHost = panel.querySelector("#cs-fleet-sidebar-import-host");
+        const batchHost = panel.querySelector("#cs-fleet-sidebar-batch-host");
+        const addHost = panel.querySelector("#cs-fleet-sidebar-add-host");
+        if (importHost) {
+          sidebarBtns.push(
+            window.ConfigStudio.ui.renderButton(importHost, {
+              label: "\u0418\u043C\u043F\u043E\u0440\u0442",
+              iconHtml: ICONS.link,
+              title: "\u041F\u0430\u043A\u0435\u0442\u043D\u044B\u0439 \u0438\u043C\u043F\u043E\u0440\u0442 \u0441\u0441\u044B\u043B\u043E\u043A cs-agent://",
+              variant: "secondary",
+              size: "xs",
+              onClick: () => openBatchImportLinksModal()
+            })
+          );
+        }
+        if (batchHost) {
+          sidebarBtns.push(
+            window.ConfigStudio.ui.renderButton(batchHost, {
+              label: "\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442.",
+              iconHtml: ICONS.agent,
+              title: "\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 \u043F\u043E SSH",
+              variant: "secondary",
+              size: "xs",
+              onClick: () => openBatchInstallModal()
+            })
+          );
+        }
+        if (addHost) {
+          sidebarBtns.push(
+            window.ConfigStudio.ui.renderButton(addHost, {
+              label: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C",
+              iconHtml: ICONS.plus,
+              variant: "primary",
+              size: "xs",
+              onClick: () => openEditModal(null)
+            })
+          );
+        }
         const scrollHost = panel.querySelector("#cs-fleet-sidebar-scroll-host");
+        container._csBtns = sidebarBtns;
         const scrollCtrl = window.ConfigStudio?.ui?.renderScrollArea?.(scrollHost, {
           orientation: "vertical",
           fillHeight: true
@@ -3962,24 +4103,32 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       <div style="padding:12px;background:rgba(0,0,0,0.3);border:1px solid #30363d;border-radius:10px;display:flex;flex-direction:column;gap:10px;">
         <div style="font-size:11px;font-weight:600;text-transform:uppercase;color:#00d2b4;">+ \u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0442\u043E\u043A\u0435\u043D \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430</div>
         <div style="display:flex;gap:8px;">
-          <input type="text" id="cs-new-tok-id" class="cs-fleet-form-input" placeholder="ID (\u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440: prometheus)" style="flex:1;" />
-          <input type="text" id="cs-new-tok-desc" class="cs-fleet-form-input" placeholder="\u041E\u043F\u0438\u0441\u0430\u043D\u0438\u0435" style="flex:1;" />
+          <div id="cs-new-tok-id-host" style="flex:1;"></div>
+          <div id="cs-new-tok-desc-host" style="flex:1;"></div>
         </div>
         <div style="display:flex;gap:16px;font-size:12px;color:#c9d1d9;">
           <div id="top-metrics-host"></div>
           <div id="top-health-host"></div>
         </div>
-        <button type="button" id="cs-btn-create-tok" class="cs-fleet-btn-primary" style="align-self:flex-start;padding:6px 12px;font-size:11px;">\u0421\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u043E\u043A\u0435\u043D</button>
+        <div id="cs-btn-create-tok-host"></div>
       </div>
 
       <div id="cs-tokens-list-host"></div>
   `;
     modalCtrl.footerEl.innerHTML = `
     <div style="display:flex;justify-content:flex-end;width:100%;">
-      <button class="cs-fleet-btn-secondary cs-fleet-modal-close">\u0417\u0430\u043A\u0440\u044B\u0442\u044C</button>
+      <div id="cs-tok-close-host"></div>
     </div>
   `;
+    const idCtrl = window.ConfigStudio.ui.renderInput(modal.querySelector("#cs-new-tok-id-host"), {
+      placeholder: "ID (\u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440: prometheus)"
+    });
+    const descCtrl = window.ConfigStudio.ui.renderInput(modal.querySelector("#cs-new-tok-desc-host"), {
+      placeholder: "\u041E\u043F\u0438\u0441\u0430\u043D\u0438\u0435"
+    });
     controllers.push(
+      idCtrl,
+      descCtrl,
       window.ConfigStudio.ui.renderCheckbox(modal.querySelector("#top-metrics-host"), {
         checked: metricsChecked,
         label: "metrics (Prometheus)",
@@ -3998,7 +4147,14 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       })
     );
     const closeModal = () => modalCtrl.close();
-    modalCtrl.footerEl.querySelectorAll(".cs-fleet-modal-close").forEach((b) => b.addEventListener("click", closeModal));
+    controllers.push(
+      window.ConfigStudio.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-tok-close-host"), {
+        label: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
+        variant: "secondary",
+        size: "sm",
+        onClick: closeModal
+      })
+    );
     const listHost = modal.querySelector("#cs-tokens-list-host");
     let errorText = "";
     const tokensListCtrl = window.ConfigStudio.ui.renderList(listHost, {
@@ -4051,10 +4207,17 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
               label: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C",
               variant: "secondary",
               size: "xs",
-              onClick: () => {
+              onClick: async () => {
                 if (navigator.clipboard?.writeText) {
                   navigator.clipboard.writeText(tok.token);
                   showToast("\u0422\u043E\u043A\u0435\u043D \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430!", "success");
+                } else if (typeof window.ConfigStudio?.ui?.prompt === "function") {
+                  await window.ConfigStudio.ui.prompt({
+                    title: "\u0422\u043E\u043A\u0435\u043D \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430",
+                    label: "\u0421\u043A\u043E\u043F\u0438\u0440\u0443\u0439\u0442\u0435 \u0442\u043E\u043A\u0435\u043D",
+                    defaultValue: tok.token,
+                    confirmText: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C"
+                  });
                 } else {
                   prompt("\u0421\u043A\u043E\u043F\u0438\u0440\u0443\u0439\u0442\u0435 \u0442\u043E\u043A\u0435\u043D:", tok.token);
                 }
@@ -4065,7 +4228,15 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
               variant: "danger",
               size: "xs",
               onClick: async () => {
-                if (!confirm(`\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0442\u043E\u043A\u0435\u043D ${tok.id}?`)) return;
+                const message = `\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0442\u043E\u043A\u0435\u043D ${tok.id}?`;
+                const confirmed = typeof window.ConfigStudio?.ui?.confirm === "function" ? await window.ConfigStudio.ui.confirm({
+                  title: "\u0423\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0442\u043E\u043A\u0435\u043D\u0430",
+                  message,
+                  confirmText: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+                  cancelText: "\u041E\u0442\u043C\u0435\u043D\u0430",
+                  variant: "danger"
+                }) : confirm(message);
+                if (!confirmed) return;
                 const token = await getAgentAuthToken(server);
                 await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
                   method: "DELETE",
@@ -4082,43 +4253,47 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         }))
       });
     }
-    const createBtn = modal.querySelector("#cs-btn-create-tok");
-    createBtn.onclick = async () => {
-      const idInp = modal.querySelector("#cs-new-tok-id");
-      const descInp = modal.querySelector("#cs-new-tok-desc");
-      const id = idInp.value.trim();
-      const desc = descInp.value.trim();
-      if (!id) {
-        showToast("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 ID \u0442\u043E\u043A\u0435\u043D\u0430", "error");
-        return;
-      }
-      const topics = [];
-      if (metricsChecked) topics.push("metrics");
-      if (healthChecked) topics.push("health");
-      try {
-        const token = await getAgentAuthToken(server);
-        const res = await fetch(`/api/remote-proxy/api/tokens`, {
-          method: "POST",
-          headers: {
-            "X-ConfigStudio-Web": "1",
-            Authorization: `Bearer ${token}`,
-            "X-Remote-Target": agentUrl,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({ id, description: desc, topics })
-        });
-        if (res.ok) {
-          showToast(`\u0422\u043E\u043A\u0435\u043D ${id} \u0441\u043E\u0437\u0434\u0430\u043D!`, "success");
-          idInp.value = "";
-          descInp.value = "";
-          loadTokens();
-        } else {
-          showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u0442\u043E\u043A\u0435\u043D\u0430: HTTP ${res.status}`, "error");
+    controllers.push(
+      window.ConfigStudio.ui.renderButton(modal.querySelector("#cs-btn-create-tok-host"), {
+        label: "\u0421\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u043E\u043A\u0435\u043D",
+        variant: "primary",
+        size: "xs",
+        onClick: async () => {
+          const id = idCtrl.getValue().trim();
+          const desc = descCtrl.getValue().trim();
+          if (!id) {
+            showToast("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 ID \u0442\u043E\u043A\u0435\u043D\u0430", "error");
+            return;
+          }
+          const topics = [];
+          if (metricsChecked) topics.push("metrics");
+          if (healthChecked) topics.push("health");
+          try {
+            const token = await getAgentAuthToken(server);
+            const res = await fetch(`/api/remote-proxy/api/tokens`, {
+              method: "POST",
+              headers: {
+                "X-ConfigStudio-Web": "1",
+                Authorization: `Bearer ${token}`,
+                "X-Remote-Target": agentUrl,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({ id, description: desc, topics })
+            });
+            if (res.ok) {
+              showToast(`\u0422\u043E\u043A\u0435\u043D ${id} \u0441\u043E\u0437\u0434\u0430\u043D!`, "success");
+              idCtrl.setValue("");
+              descCtrl.setValue("");
+              loadTokens();
+            } else {
+              showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u0442\u043E\u043A\u0435\u043D\u0430: HTTP ${res.status}`, "error");
+            }
+          } catch (e) {
+            showToast(`\u041E\u0448\u0438\u0431\u043A\u0430: ${e.message}`, "error");
+          }
         }
-      } catch (e) {
-        showToast(`\u041E\u0448\u0438\u0431\u043A\u0430: ${e.message}`, "error");
-      }
-    };
+      })
+    );
     loadTokens();
   }
 

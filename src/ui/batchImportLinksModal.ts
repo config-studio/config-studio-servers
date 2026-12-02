@@ -125,13 +125,7 @@ export function openBatchImportLinksModal(): void {
 
       <!-- Execution Progress & Live Log -->
       <div id="cs-batch-progress-section" style="display:none;flex-direction:column;gap:8px;border-top:1px solid var(--cs-srv-border);padding-top:10px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-          <span style="font-weight:600;color:var(--cs-srv-text-primary);" id="cs-batch-progress-label">Импорт узлов...</span>
-          <span style="font-family:monospace;color:var(--cs-srv-accent);font-weight:700;" id="cs-batch-progress-percent">0%</span>
-        </div>
-        <div style="width:100%;height:6px;background:var(--cs-srv-bg-subtle);border-radius:3px;overflow:hidden;border:1px solid var(--cs-srv-border);">
-          <div id="cs-batch-progress-bar" style="height:100%;width:0%;background:var(--cs-srv-accent);transition:width 0.2s ease;"></div>
-        </div>
+        <div id="cs-batch-progress-bar-host"></div>
         <div id="cs-batch-log-console-host" style="background:#0d1117;border-radius:6px;"></div>
       </div>
   `;
@@ -141,21 +135,36 @@ export function openBatchImportLinksModal(): void {
         Готово к импорту: 0 узлов
       </div>
       <div style="display:flex;gap:8px;">
-        <button type="button" class="cs-fleet-btn-secondary cs-fleet-modal-cancel">Отмена</button>
-        <button type="button" class="cs-fleet-btn-primary" id="cs-batch-import-submit-btn" disabled style="display:inline-flex;align-items:center;gap:6px;">
-          ${ICONS.check} <span>Импортировать в флот</span>
-        </button>
+        <div id="cs-batch-links-cancel-host"></div>
+        <div id="cs-batch-import-submit-host"></div>
       </div>
   `;
 
   // Close handlers
-  const closeModal = () => {
+  const closeModal = async () => {
     if (isImporting) {
-      if (!confirm('Импорт узлов находится в процессе выполнения. Прервать закрытие?')) return;
+      const msg = 'Импорт узлов находится в процессе выполнения. Прервать закрытие?';
+      const ok = typeof window.ConfigStudio?.ui?.confirm === 'function'
+        ? await window.ConfigStudio.ui.confirm({
+            title: 'Прервать импорт?',
+            message: msg,
+            confirmText: 'Прервать',
+            cancelText: 'Продолжить',
+            variant: 'warning'
+          })
+        : confirm(msg);
+      if (!ok) return;
     }
     modalCtrl.close();
   };
-  modalCtrl.footerEl.querySelector('.cs-fleet-modal-cancel')?.addEventListener('click', closeModal);
+  controllers.push(
+    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-batch-links-cancel-host') as HTMLElement, {
+      label: 'Отмена',
+      variant: 'secondary',
+      size: 'sm',
+      onClick: () => { void closeModal(); }
+    })
+  );
 
   // Elements
   const textarea = modal.querySelector('#cs-batch-links-textarea') as HTMLTextAreaElement;
@@ -165,9 +174,33 @@ export function openBatchImportLinksModal(): void {
   const previewTableHost = modal.querySelector('#cs-batch-preview-table-host') as HTMLElement;
   const selectedStatEl = modal.querySelector('#cs-batch-selected-stat') as HTMLElement;
   const footerInfoEl = modalCtrl.footerEl.querySelector('#cs-batch-footer-info') as HTMLElement;
-  const submitBtn = modalCtrl.footerEl.querySelector('#cs-batch-import-submit-btn') as HTMLButtonElement;
   const groupInput = modal.querySelector('#cs-batch-group') as HTMLInputElement;
   const tagsInput = modal.querySelector('#cs-batch-tags') as HTMLInputElement;
+
+  const progressCtrl = window.ConfigStudio!.ui!.renderProgressBar(
+    modal.querySelector('#cs-batch-progress-bar-host') as HTMLElement,
+    {
+      value: 0,
+      label: 'Импорт узлов...',
+      showValue: true,
+      variant: 'accent',
+      size: 'sm'
+    }
+  );
+  controllers.push(progressCtrl);
+
+  const submitBtnCtrl = window.ConfigStudio!.ui!.renderButton(
+    modalCtrl.footerEl.querySelector('#cs-batch-import-submit-host') as HTMLElement,
+    {
+      label: 'Импортировать в флот',
+      iconHtml: ICONS.check,
+      variant: 'primary',
+      size: 'sm',
+      disabled: true,
+      onClick: () => { void runBatchImport(); }
+    }
+  );
+  controllers.push(submitBtnCtrl);
 
   controllers.push(
     window.ConfigStudio!.ui!.renderDropdown(modal.querySelector('#cs-batch-conflict-mode-host') as HTMLElement, {
@@ -185,9 +218,6 @@ export function openBatchImportLinksModal(): void {
   );
 
   const progressSection = modal.querySelector('#cs-batch-progress-section') as HTMLElement;
-  const progressBar = modal.querySelector('#cs-batch-progress-bar') as HTMLElement;
-  const progressPercent = modal.querySelector('#cs-batch-progress-percent') as HTMLElement;
-  const progressLabel = modal.querySelector('#cs-batch-progress-label') as HTMLElement;
   const logScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
     modal.querySelector('#cs-batch-log-console-host') as HTMLElement,
     { orientation: 'vertical', maxHeight: '120px' }
@@ -213,7 +243,7 @@ export function openBatchImportLinksModal(): void {
       previewSection.style.display = 'none';
       badgeEl.style.display = 'none';
       summaryEl.innerHTML = '<span>Введите или вставьте ссылки для предварительного анализа...</span>';
-      submitBtn.disabled = true;
+      submitBtnCtrl.setDisabled(true);
       footerInfoEl.textContent = 'Готово к импорту: 0 узлов';
       return;
     }
@@ -357,8 +387,8 @@ export function openBatchImportLinksModal(): void {
     const selectedCount = parsedItems.filter(i => i.selected).length;
     selectedStatEl.textContent = `${selectedCount} / ${parsedItems.length}`;
     footerInfoEl.textContent = `Готово к импорту: ${selectedCount} узлов`;
-    submitBtn.disabled = selectedCount === 0 || isImporting;
-    submitBtn.innerHTML = `${ICONS.check} <span>Импортировать ${selectedCount} узлов</span>`;
+    submitBtnCtrl.setDisabled(selectedCount === 0 || isImporting);
+    submitBtnCtrl.setLabel(`Импортировать ${selectedCount} узлов`);
   }
 
   // Ping handler
@@ -467,12 +497,13 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
   });
 
   // Submit Batch Import
-  submitBtn.addEventListener('click', async () => {
+  async function runBatchImport() {
     const targets = parsedItems.filter(i => i.selected);
     if (targets.length === 0 || isImporting) return;
 
     isImporting = true;
-    submitBtn.disabled = true;
+    submitBtnCtrl.setDisabled(true);
+    submitBtnCtrl.setLoading(true);
     progressSection.style.display = 'flex';
     logConsole.innerHTML = '';
 
@@ -493,9 +524,10 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     for (let i = 0; i < targets.length; i++) {
       const item = targets[i];
       const percent = Math.round(((i + 1) / targets.length) * 100);
-      progressBar.style.width = `${percent}%`;
-      progressPercent.textContent = `${percent}%`;
-      progressLabel.textContent = `Импорт узла ${i + 1} из ${targets.length}: ${item.nodeName}`;
+      progressCtrl.update({
+        value: percent,
+        label: `Импорт узла ${i + 1} из ${targets.length}: ${item.nodeName}`
+      });
 
       try {
         // 1. Core Vault Secret synchronization
@@ -554,11 +586,13 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     showToast(`Импортировано ${successCount} агентов в флот!`, successCount > 0 ? 'success' : 'error');
 
     isImporting = false;
-    submitBtn.innerHTML = `${ICONS.check} <span>Готово</span>`;
+    submitBtnCtrl.setLoading(false);
+    submitBtnCtrl.setLabel('Готово');
+    submitBtnCtrl.setDisabled(false);
     setTimeout(() => {
       if (failCount === 0) {
-        closeModal();
+        void closeModal();
       }
     }, 1500);
-  });
+  }
 }
