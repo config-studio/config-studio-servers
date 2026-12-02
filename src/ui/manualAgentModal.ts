@@ -1,3 +1,4 @@
+import { getCS, type VanillaButtonController, type VanillaInputController } from '@config-studio/plugin-sdk';
 import { ServerNode } from '../types';
 import { fleet } from '../fleet';
 import { ICONS, DEFAULT_AGENT_PORT } from '../constants';
@@ -25,6 +26,9 @@ export async function openManualAgentModal(
   srv?: ServerNode,
   onSaved?: (savedServer: ServerNode) => void
 ): Promise<void> {
+  const cs = getCS();
+  if (!cs?.ui) return;
+
   const isNew = !srv || !srv.id;
   const initialId = srv?.id || '';
   const initialName = srv?.name || '';
@@ -86,10 +90,10 @@ export async function openManualAgentModal(
   }
 
   let isHttpsChecked = Boolean(initialHttps);
-  let httpsToggleCtrl: any = null;
-  let copyLinkCtrl: any = null;
+  let vaultEditedByUser = false;
+  const controllers: Array<{ destroy?: () => void }> = [];
 
-  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+  const modalCtrl = cs.ui.renderModal({
     title: isNew ? 'Ручная настройка Remote Agent' : `Ручная настройка Remote Agent — ${srv.name || srv.id}`,
     size: 'lg',
     height: 'auto',
@@ -97,8 +101,9 @@ export async function openManualAgentModal(
     showFooter: true,
     footerJustify: 'end',
     onClose: () => {
-      try { httpsToggleCtrl?.destroy(); } catch (_) {}
-      try { copyLinkCtrl?.destroy(); } catch (_) {}
+      while (controllers.length > 0) {
+        try { controllers.pop()?.destroy?.(); } catch (_) {}
+      }
     }
   });
 
@@ -112,18 +117,14 @@ export async function openManualAgentModal(
             <span>⚡</span>
             <span>1-Click Импорт по ссылке агента (cs-agent://)</span>
           </div>
-          <div style="display:flex;gap:12px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;">
             <div id="cs-manual-copy-link-host"></div>
-            <button type="button" id="cs-manual-switch-to-batch-btn" title="Импортировать пачку ссылок cs-agent:// сразу" style="background:none;border:none;color:var(--cs-srv-accent);cursor:pointer;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;padding:0;font-weight:600;">
-              ${ICONS.link} Пакетный импорт ссылок...
-            </button>
+            <div id="cs-manual-switch-to-batch-host"></div>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <input type="text" class="cs-fleet-form-input" id="cs-manual-import-link" placeholder="Вставьте ссылку: cs-agent://key:secret@host:port/?roots=/opt,/var#node-name" style="font-family:monospace;font-size:11.5px;" />
-          <button type="button" class="cs-fleet-btn-secondary" id="cs-manual-import-btn" style="white-space:nowrap;padding:6px 14px;font-size:11.5px;">
-            Импорт
-          </button>
+          <div id="cs-manual-import-link-host" style="flex:1;"></div>
+          <div id="cs-manual-import-btn-host"></div>
         </div>
         <div id="cs-manual-import-status" style="font-size:11px;margin-top:5px;color:var(--cs-srv-text-muted);">
           Скопируйте строку подключения прямо из консоли Remote Agent (команда: <code style="color:var(--cs-srv-accent);">config-studio-agent link</code>)
@@ -137,11 +138,11 @@ export async function openManualAgentModal(
         <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">ID узла *</label>
-            <input type="text" class="cs-fleet-form-input" id="cs-manual-node-id" value="${escapeHtml(initialId)}" placeholder="agent-vps-01" />
+            <div id="cs-manual-node-id-host"></div>
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Имя узла</label>
-            <input type="text" class="cs-fleet-form-input" id="cs-manual-node-name" value="${escapeHtml(initialName)}" placeholder="Production VPS Agent" />
+            <div id="cs-manual-node-name-host"></div>
           </div>
         </div>
       `
@@ -150,8 +151,6 @@ export async function openManualAgentModal(
           <div style="font-size:12px;">
             <span style="color:var(--cs-srv-text-muted);">Узел:</span> <b>${escapeHtml(srv.name || srv.id)}</b> <span style="font-family:monospace;color:var(--cs-srv-accent);font-size:11px;">(${escapeHtml(srv.id)})</span>
           </div>
-          <input type="hidden" id="cs-manual-node-id" value="${escapeHtml(srv.id)}" />
-          <input type="hidden" id="cs-manual-node-name" value="${escapeHtml(srv.name || srv.id)}" />
         </div>
       `
       }
@@ -165,11 +164,11 @@ export async function openManualAgentModal(
         <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 2fr) 110px minmax(0, 1fr); gap: 10px; align-items: start;">
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Хост / IP-адрес агента *</label>
-            <input type="text" class="cs-fleet-form-input" id="cs-manual-host" value="${escapeHtml(initialHost)}" placeholder="192.168.0.110 или agent.domain.com" />
+            <div id="cs-manual-host-host"></div>
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Порт агента</label>
-            <input type="number" class="cs-fleet-form-input" id="cs-manual-port" min="1" max="65535" value="${initialPort}" />
+            <div id="cs-manual-port-host"></div>
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Протокол</label>
@@ -180,7 +179,7 @@ export async function openManualAgentModal(
         <!-- Multiple Working Directories (Allowed Roots) -->
         <div class="cs-fleet-form-group" style="margin-top:10px;">
           <label class="cs-fleet-form-label">Базовые рабочие папки (через запятую)</label>
-          <input type="text" class="cs-fleet-form-input" id="cs-manual-roots" value="${escapeHtml(initialRoots.join(', '))}" placeholder="/opt, /var/www, /etc" style="font-family:monospace;" />
+          <div id="cs-manual-roots-host"></div>
           <div class="cs-fleet-form-help">Каталоги файловой системы агента для навигации и редактирования конфигураций</div>
         </div>
 
@@ -201,9 +200,9 @@ export async function openManualAgentModal(
           <div class="cs-fleet-form-group">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
               <label class="cs-fleet-form-label" style="margin-bottom:0;">Ключ API токена (cs_key_...) *</label>
-              <button type="button" id="cs-manual-gen-key-btn" style="background:none;border:none;color:#38bdf8;cursor:pointer;padding:0;font-size:11px;">🎲 Сгенерировать</button>
+              <div id="cs-manual-gen-key-host"></div>
             </div>
-            <input type="text" class="cs-fleet-form-input" id="cs-manual-key-id" value="${escapeHtml(existingKeyId)}" placeholder="cs_key_56643d5586e39415ec34721cfc1b31b6" style="font-family:monospace;" />
+            <div id="cs-manual-key-id-host"></div>
             <div class="cs-fleet-form-help">Постоянный API-ключ агента из agent.yaml (cs_key_..., 32 hex-символа)</div>
           </div>
 
@@ -211,12 +210,9 @@ export async function openManualAgentModal(
           <div class="cs-fleet-form-group">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
               <label class="cs-fleet-form-label" style="margin-bottom:0;">TOTP Секрет (Base32) *</label>
-              <button type="button" id="cs-manual-gen-secret-btn" style="background:none;border:none;color:#38bdf8;cursor:pointer;padding:0;font-size:11px;">🎲 Сгенерировать Base32</button>
+              <div id="cs-manual-gen-secret-host"></div>
             </div>
-            <div style="position:relative;display:flex;align-items:center;">
-              <input type="password" class="cs-fleet-form-input" id="cs-manual-totp-secret" value="${escapeHtml(existingSecret)}" placeholder="JBSWY3DPEHPK3PXP..." style="font-family:monospace;padding-right:32px;" />
-              <button type="button" id="cs-manual-toggle-secret-btn" title="Показать/скрыть секрет" style="position:absolute;right:8px;background:none;border:none;color:var(--cs-srv-text-muted);cursor:pointer;padding:2px;font-size:13px;">👁</button>
-            </div>
+            <div id="cs-manual-totp-secret-host"></div>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;">
               <div class="cs-fleet-form-help">Base32 секрет RFC 6238 для динамической генерации токена</div>
               <div id="cs-manual-totp-status" style="font-size:10.5px;color:var(--cs-srv-text-muted);"></div>
@@ -227,7 +223,7 @@ export async function openManualAgentModal(
         <!-- Vault Secret Reference ID -->
         <div class="cs-fleet-form-group" style="margin-top:12px;">
           <label class="cs-fleet-form-label">Идентификатор секрета в Core Vault</label>
-          <input type="text" class="cs-fleet-form-input" id="cs-manual-vault-id" value="${escapeHtml(initialVaultSecretId || `agent:${initialId || 'node'}`)}" style="font-family:monospace;background:rgba(0,0,0,0.2);" />
+          <div id="cs-manual-vault-id-host"></div>
           <div class="cs-fleet-form-help" style="margin-top:4px;color:var(--cs-srv-accent);">
             ✓ В <code>servers.yaml</code> запишется аккуратная ссылка: <span id="cs-manual-yaml-preview" style="font-weight:600;">vault_secret: ${escapeHtml(initialVaultSecretId || `agent:${initialId || 'node'}`)}</span>
           </div>
@@ -239,18 +235,14 @@ export async function openManualAgentModal(
         <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;" id="cs-manual-test-status">
           <span style="color:var(--cs-srv-text-muted);">Нажмите «Проверить подключение» для проверки связи и TOTP токена...</span>
         </div>
-        <button type="button" class="cs-fleet-btn-secondary" id="cs-manual-test-btn" style="padding:5px 12px;font-size:11.5px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;">
-          <span>⚡ Проверить подключение</span>
-        </button>
+        <div id="cs-manual-test-host"></div>
       </div>
   `;
 
   modalCtrl.footerEl.innerHTML = `
       <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
-        <button class="cs-fleet-btn-secondary" id="cs-manual-cancel-btn">Отмена</button>
-        <button class="cs-fleet-btn-primary" id="cs-manual-save-btn" style="display:inline-flex;align-items:center;gap:6px;">
-          <span>💾 Сохранить и привязать к Vault</span>
-        </button>
+        <div id="cs-manual-cancel-host"></div>
+        <div id="cs-manual-save-host"></div>
       </div>
   `;
 
@@ -258,23 +250,36 @@ export async function openManualAgentModal(
     modalCtrl.close();
   }
 
-  modalCtrl.footerEl.querySelector('#cs-manual-cancel-btn')?.addEventListener('click', closeModal);
-
-  modal.querySelector('#cs-manual-switch-to-batch-btn')?.addEventListener('click', () => {
-    closeModal();
-    openBatchImportLinksModal();
-  });
-
-  // DOM Elements
-  const importInput = modal.querySelector('#cs-manual-import-link') as HTMLInputElement;
-  const importBtn = modal.querySelector('#cs-manual-import-btn') as HTMLButtonElement;
   const importStatusEl = modal.querySelector('#cs-manual-import-status') as HTMLElement;
+  const urlHintEl = modal.querySelector('#cs-manual-url-hint') as HTMLElement;
+  const yamlPreviewEl = modal.querySelector('#cs-manual-yaml-preview') as HTMLElement;
+  const totpStatusEl = modal.querySelector('#cs-manual-totp-status') as HTMLElement;
+  const testStatusEl = modal.querySelector('#cs-manual-test-status') as HTMLElement;
 
-  const nodeIdInput = modal.querySelector('#cs-manual-node-id') as HTMLInputElement;
-  const nodeNameInput = modal.querySelector('#cs-manual-node-name') as HTMLInputElement;
-  const hostInput = modal.querySelector('#cs-manual-host') as HTMLInputElement;
-  const portInput = modal.querySelector('#cs-manual-port') as HTMLInputElement;
-  httpsToggleCtrl = window.ConfigStudio!.ui!.renderToggle(modal.querySelector('#cs-manual-https-host') as HTMLElement, {
+  const nodeIdCtrl: VanillaInputController | null = isNew
+    ? cs.ui.renderInput(modal.querySelector('#cs-manual-node-id-host') as HTMLElement, {
+        value: initialId,
+        placeholder: 'agent-vps-01',
+        onChange: () => updateLivePreviews()
+      })
+    : null;
+  const nodeNameCtrl: VanillaInputController | null = isNew
+    ? cs.ui.renderInput(modal.querySelector('#cs-manual-node-name-host') as HTMLElement, {
+        value: initialName,
+        placeholder: 'Production VPS Agent'
+      })
+    : null;
+  const hostCtrl = cs.ui.renderInput(modal.querySelector('#cs-manual-host-host') as HTMLElement, {
+    value: initialHost,
+    placeholder: '192.168.0.110 или agent.domain.com',
+    onChange: () => updateLivePreviews()
+  });
+  const portCtrl = cs.ui.renderInput(modal.querySelector('#cs-manual-port-host') as HTMLElement, {
+    type: 'number',
+    value: String(initialPort),
+    onChange: () => updateLivePreviews()
+  });
+  const httpsToggleCtrl = cs.ui.renderToggle(modal.querySelector('#cs-manual-https-host') as HTMLElement, {
     checked: isHttpsChecked,
     label: 'HTTPS (TLS)',
     size: 'sm',
@@ -283,37 +288,63 @@ export async function openManualAgentModal(
       updateLivePreviews();
     }
   });
-  const rootsInput = modal.querySelector('#cs-manual-roots') as HTMLInputElement;
-  const urlHintEl = modal.querySelector('#cs-manual-url-hint') as HTMLElement;
-  const keyIdInput = modal.querySelector('#cs-manual-key-id') as HTMLInputElement;
-  const totpSecretInput = modal.querySelector('#cs-manual-totp-secret') as HTMLInputElement;
-  const vaultIdInput = modal.querySelector('#cs-manual-vault-id') as HTMLInputElement;
-  const yamlPreviewEl = modal.querySelector('#cs-manual-yaml-preview') as HTMLElement;
-  const totpStatusEl = modal.querySelector('#cs-manual-totp-status') as HTMLElement;
-  const toggleSecretBtn = modal.querySelector('#cs-manual-toggle-secret-btn') as HTMLButtonElement;
-  const genKeyBtn = modal.querySelector('#cs-manual-gen-key-btn') as HTMLButtonElement;
-  const genSecretBtn = modal.querySelector('#cs-manual-gen-secret-btn') as HTMLButtonElement;
-  const testBtn = modal.querySelector('#cs-manual-test-btn') as HTMLButtonElement;
-  const testStatusEl = modal.querySelector('#cs-manual-test-status') as HTMLElement;
-  const saveBtn = modalCtrl.footerEl.querySelector('#cs-manual-save-btn') as HTMLButtonElement;
+  const rootsCtrl = cs.ui.renderInput(modal.querySelector('#cs-manual-roots-host') as HTMLElement, {
+    value: initialRoots.join(', '),
+    placeholder: '/opt, /var/www, /etc',
+    className: 'font-mono'
+  });
+  const keyIdCtrl = cs.ui.renderInput(modal.querySelector('#cs-manual-key-id-host') as HTMLElement, {
+    value: existingKeyId,
+    placeholder: 'cs_key_56643d5586e39415ec34721cfc1b31b6',
+    className: 'font-mono'
+  });
+  const totpSecretCtrl = cs.ui.renderInput(modal.querySelector('#cs-manual-totp-secret-host') as HTMLElement, {
+    type: 'password',
+    peekable: true,
+    value: existingSecret,
+    placeholder: 'JBSWY3DPEHPK3PXP...',
+    className: 'font-mono',
+    onChange: () => updateLivePreviews()
+  });
+  const vaultIdCtrl = cs.ui.renderInput(modal.querySelector('#cs-manual-vault-id-host') as HTMLElement, {
+    value: initialVaultSecretId || `agent:${initialId || 'node'}`,
+    className: 'font-mono',
+    onChange: () => {
+      vaultEditedByUser = true;
+      updateLivePreviews();
+    }
+  });
+  const importCtrl = cs.ui.renderInput(modal.querySelector('#cs-manual-import-link-host') as HTMLElement, {
+    placeholder: 'Вставьте ссылку: cs-agent://key:secret@host:port/?roots=/opt,/var#node-name',
+    className: 'font-mono text-xs',
+    onChange: (val: string) => {
+      const trimmed = val.trim();
+      if (trimmed.startsWith('cs-agent://') || trimmed.startsWith('csagent://') || trimmed.startsWith('cs://agent/')) {
+        handleImportFromLink(trimmed);
+      }
+    }
+  });
 
-  // Live URL and Vault preview updates
+  if (nodeIdCtrl) controllers.push(nodeIdCtrl);
+  if (nodeNameCtrl) controllers.push(nodeNameCtrl);
+  controllers.push(hostCtrl, portCtrl, httpsToggleCtrl, rootsCtrl, keyIdCtrl, totpSecretCtrl, vaultIdCtrl, importCtrl);
+
   function updateLivePreviews() {
     const isHttps = isHttpsChecked;
     const proto = isHttps ? 'https' : 'http';
-    const host = hostInput.value.trim() || '127.0.0.1';
-    const port = portInput.value.trim() || '8085';
+    const host = hostCtrl.getValue().trim() || '127.0.0.1';
+    const port = portCtrl.getValue().trim() || '8085';
     urlHintEl.textContent = `URL: ${proto}://${host}:${port}`;
 
-    const currentId = nodeIdInput ? sanitizeServerId(nodeIdInput.value) : initialId;
-    if (isNew && currentId && (!vaultIdInput.dataset.userEdited || vaultIdInput.value === '')) {
-      vaultIdInput.value = `agent:${currentId}`;
+    const currentId = nodeIdCtrl ? sanitizeServerId(nodeIdCtrl.getValue()) : initialId;
+    if (isNew && currentId && (!vaultEditedByUser || vaultIdCtrl.getValue().trim() === '')) {
+      vaultIdCtrl.setValue(`agent:${currentId}`);
     }
-    const vaultRef = vaultIdInput.value.trim() || `agent:${currentId || 'node'}`;
+    const vaultRef = vaultIdCtrl.getValue().trim() || `agent:${currentId || 'node'}`;
     yamlPreviewEl.textContent = `vault_secret: ${vaultRef}`;
 
     // Validate TOTP secret format
-    const secret = cleanBase32(totpSecretInput.value);
+    const secret = cleanBase32(totpSecretCtrl.getValue());
     if (!secret) {
       totpStatusEl.textContent = '';
     } else if (isValidBase32(secret)) {
@@ -325,143 +356,22 @@ export async function openManualAgentModal(
     }
   }
 
-  // 1-Click Link Import Handler
-  function handleImportFromLink(linkStr: string): boolean {
-    const raw = linkStr.trim();
-    if (!raw) return false;
+  let testBtnCtrl: VanillaButtonController;
 
-    try {
-      const parsed = parseAgentConnectionLink(raw);
-      hostInput.value = parsed.host;
-      portInput.value = String(parsed.port);
-      isHttpsChecked = Boolean(parsed.tls);
-      httpsToggleCtrl?.setChecked(isHttpsChecked);
-      keyIdInput.value = parsed.keyId;
-      totpSecretInput.value = parsed.secret;
-
-      if (parsed.roots && parsed.roots.length > 0) {
-        rootsInput.value = parsed.roots.join(', ');
-      }
-
-      if (nodeNameInput) {
-        nodeNameInput.value = parsed.nodeName;
-      }
-      if (nodeIdInput && isNew) {
-        nodeIdInput.value = parsed.nodeId;
-      }
-
-      vaultIdInput.value = `agent:${parsed.nodeId}`;
-      updateLivePreviews();
-
-      importStatusEl.innerHTML = `<span style="color:#10b981;font-weight:600;">✓ Ссылка успешно распознана: ${escapeHtml(parsed.nodeName)} (${escapeHtml(parsed.host)}:${parsed.port})</span>`;
-      showToast(`Ссылка распознана: ${parsed.nodeName}`, 'success');
-
-      // Auto-trigger test connection check
-      setTimeout(() => testBtn.click(), 100);
-      return true;
-    } catch (err: any) {
-      importStatusEl.innerHTML = `<span style="color:#ef4444;">✕ Ошибка импорта ссылки: ${escapeHtml(err.message)}</span>`;
-      return false;
-    }
-  }
-
-  importBtn.addEventListener('click', () => {
-    handleImportFromLink(importInput.value);
-  });
-
-  importInput.addEventListener('input', () => {
-    const val = importInput.value.trim();
-    if (val.startsWith('cs-agent://') || val.startsWith('csagent://') || val.startsWith('cs://agent/')) {
-      handleImportFromLink(val);
-    }
-  });
-
-  // Copy current settings as cs-agent:// URL
-  const copyLinkHost = modal.querySelector('#cs-manual-copy-link-host') as HTMLElement | null;
-  const buildCurrentAgentLink = () => {
-    const host = hostInput.value.trim() || '127.0.0.1';
-    const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
+  async function runTestConnection() {
+    const host = hostCtrl.getValue().trim();
+    const port = parseInt(portCtrl.getValue().trim(), 10) || DEFAULT_AGENT_PORT;
     const isHttps = isHttpsChecked;
-    const keyId = keyIdInput.value.trim() || generateRandomKeyId('cs_key');
-    const secret = cleanBase32(totpSecretInput.value) || 'JBSWY3DPEHPK3PXP';
-    const rawRoots = rootsInput.value.split(',').map(r => r.trim()).filter(Boolean);
-    const nodeName = nodeNameInput ? nodeNameInput.value.trim() : (srv?.name || host);
-    const nodeId = nodeIdInput ? sanitizeServerId(nodeIdInput.value) : (srv?.id || 'node');
-
-    return formatAgentConnectionLink({
-      keyId,
-      secret,
-      host,
-      port,
-      tls: isHttps,
-      roots: rawRoots,
-      nodeName,
-      nodeId
-    });
-  };
-  if (copyLinkHost && typeof window.ConfigStudio?.ui?.renderCopyButton === 'function') {
-    copyLinkCtrl = window.ConfigStudio.ui.renderCopyButton(copyLinkHost, {
-      value: () => buildCurrentAgentLink(),
-      label: '📋 Скопировать ссылку cs-agent://',
-      copiedLabel: '✓ Скопировано',
-      title: 'Скопировать все параметры как ссылку подключения cs-agent://',
-      variant: 'ghost',
-      size: 'xs',
-      onCopied: (link: string) => {
-        showToast('Ссылка подключения cs-agent:// скопирована в буфер обмена!', 'success');
-        importStatusEl.innerHTML = `<span style="color:#38bdf8;">✓ Скопировано: <code style="word-break:break-all;">${escapeHtml(link)}</code></span>`;
-      }
-    });
-  }
-
-  hostInput.addEventListener('input', updateLivePreviews);
-  portInput.addEventListener('input', updateLivePreviews);
-  rootsInput.addEventListener('input', updateLivePreviews);
-  nodeIdInput?.addEventListener('input', updateLivePreviews);
-  totpSecretInput.addEventListener('input', updateLivePreviews);
-
-  vaultIdInput.addEventListener('input', () => {
-    vaultIdInput.dataset.userEdited = 'true';
-    updateLivePreviews();
-  });
-
-  // Toggle secret visibility
-  let secretVisible = false;
-  toggleSecretBtn.addEventListener('click', () => {
-    secretVisible = !secretVisible;
-    totpSecretInput.type = secretVisible ? 'text' : 'password';
-    toggleSecretBtn.textContent = secretVisible ? '🔒' : '👁';
-  });
-
-  // Generator buttons
-  genKeyBtn.addEventListener('click', () => {
-    keyIdInput.value = generateRandomKeyId('cs_key');
-    showToast('Сгенерирован новый Key ID (cs_key_...)', 'info');
-  });
-
-  genSecretBtn.addEventListener('click', () => {
-    totpSecretInput.value = generateRandomBase32(24);
-    updateLivePreviews();
-    showToast('Сгенерирован надежный 24-символьный Base32 секрет', 'info');
-  });
-
-  // Initial preview sync
-  updateLivePreviews();
-
-  // Test Connection Handler
-  testBtn.addEventListener('click', async () => {
-    const host = hostInput.value.trim();
-    const port = parseInt(portInput.value.trim(), 10) || DEFAULT_AGENT_PORT;
-    const isHttps = isHttpsChecked;
-    const keyId = keyIdInput.value.trim();
-    const secret = cleanBase32(totpSecretInput.value);
+    const keyId = keyIdCtrl.getValue().trim();
+    const secret = cleanBase32(totpSecretCtrl.getValue());
 
     if (!host) {
       testStatusEl.innerHTML = `<span style="color:#ef4444;">Укажите хост или IP агента</span>`;
       return;
     }
 
-    testBtn.disabled = true;
+    testBtnCtrl.setDisabled(true);
+    testBtnCtrl.setLoading(true);
     testStatusEl.innerHTML = `<span style="color:#38bdf8;">⏳ Проверка связи и генерация TOTP кода...</span>`;
 
     const start = performance.now();
@@ -474,7 +384,6 @@ export async function openManualAgentModal(
       const testPath = tokenHeader ? '/api/status' : '/health';
       const testUrl = `${isHttps ? 'https' : 'http'}://${host}:${port}${testPath}`;
 
-      // Perform fetch with 3.5s abort timeout
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 3500);
 
@@ -509,102 +418,234 @@ export async function openManualAgentModal(
     } catch (err: any) {
       testStatusEl.innerHTML = `<span style="color:#ef4444;">✕ Ошибка связи: ${escapeHtml(err.message)}</span>`;
     } finally {
-      testBtn.disabled = false;
+      testBtnCtrl.setLoading(false);
+      testBtnCtrl.setDisabled(false);
     }
-  });
+  }
 
-  // Save and Link to Vault Handler
-  saveBtn.addEventListener('click', async () => {
-    const rawId = nodeIdInput ? nodeIdInput.value.trim() : initialId;
-    const sanitizedId = sanitizeServerId(rawId);
-    const nodeName = nodeNameInput ? nodeNameInput.value.trim() || sanitizedId : initialName || sanitizedId;
-
-    if (!sanitizedId) {
-      showToast('Укажите корректный ID узла', 'error');
-      return;
-    }
-
-    const host = hostInput.value.trim();
-    if (!host) {
-      showToast('Укажите хост или IP-адрес агента', 'error');
-      hostInput.focus();
-      return;
-    }
-
-    const port = parseInt(portInput.value.trim(), 10);
-    if (isNaN(port) || port < 1 || port > 65535) {
-      showToast('Укажите допустимый порт (1-65535)', 'error');
-      portInput.focus();
-      return;
-    }
-
-    const keyId = keyIdInput.value.trim() || generateRandomKeyId('cs_key');
-    const secret = cleanBase32(totpSecretInput.value);
-
-    if (totpSecretInput.value.trim() && !isValidBase32(secret)) {
-      showToast('TOTP секрет должен содержать не менее 16 символов Base32 (A-Z, 2-7)', 'error');
-      totpSecretInput.focus();
-      return;
-    }
-
-    const vaultSecretId = vaultIdInput.value.trim() || `agent:${sanitizedId}`;
-    const isHttps = isHttpsChecked;
-    const agentUrl = `${isHttps ? 'https' : 'http'}://${host}:${port}`;
-    const roots = rootsInput.value.split(',').map(r => r.trim()).filter(Boolean);
-
-    saveBtn.disabled = true;
-    saveBtn.innerHTML = `<span>⏳ Сохранение в Vault...</span>`;
+  function handleImportFromLink(linkStr: string): boolean {
+    const raw = linkStr.trim();
+    if (!raw) return false;
 
     try {
-      // 1. Save or update credentials in Core Vault (encrypted)
-      const credsValue = JSON.stringify({
-        keyId: keyId,
-        secret: secret
-      });
+      const parsed = parseAgentConnectionLink(raw);
+      hostCtrl.setValue(parsed.host);
+      portCtrl.setValue(String(parsed.port));
+      isHttpsChecked = Boolean(parsed.tls);
+      httpsToggleCtrl.setChecked(isHttpsChecked);
+      keyIdCtrl.setValue(parsed.keyId);
+      totpSecretCtrl.setValue(parsed.secret);
 
-      await saveVaultSecret({
-        id: vaultSecretId,
-        title: `Agent Credentials (${nodeName})`,
-        type: 'agent_credentials',
-        scope: 'shared',
-        pluginId: 'servers',
-        value: credsValue
-      });
+      if (parsed.roots && parsed.roots.length > 0) {
+        rootsCtrl.setValue(parsed.roots.join(', '));
+      }
 
-      // 2. Prepare updated ServerNode representation
-      const targetNode: ServerNode = srv ? { ...srv } : {
-        id: sanitizedId,
-        name: nodeName,
-        group: 'default',
-        tags: ['agent']
-      };
+      if (nodeNameCtrl) {
+        nodeNameCtrl.setValue(parsed.nodeName);
+      }
+      if (nodeIdCtrl && isNew) {
+        nodeIdCtrl.setValue(parsed.nodeId);
+      }
 
-      targetNode.id = sanitizedId;
-      targetNode.name = nodeName;
-      targetNode.connection = targetNode.connection || {};
-      targetNode.connection.agent = {
-        enabled: true,
-        url: agentUrl,
-        port: port,
-        vaultSecret: vaultSecretId,
-        tlsVerify: isHttps,
-        roots: roots
-      };
+      vaultIdCtrl.setValue(`agent:${parsed.nodeId}`);
+      updateLivePreviews();
 
-      // 3. Persist node configuration to servers.yaml
-      await saveServer(targetNode);
+      importStatusEl.innerHTML = `<span style="color:#10b981;font-weight:600;">✓ Ссылка успешно распознана: ${escapeHtml(parsed.nodeName)} (${escapeHtml(parsed.host)}:${parsed.port})</span>`;
+      showToast(`Ссылка распознана: ${parsed.nodeName}`, 'success');
 
-      // 4. Reload fleet state and notify subscribers
-      await fleet.loadAndSyncServers();
-
-      showToast(`Узел ${nodeName} настроен и безопасно привязан к Vault!`, 'success');
-      onSaved?.(targetNode);
-      closeModal();
+      setTimeout(() => void runTestConnection(), 100);
+      return true;
     } catch (err: any) {
-      console.error('[ManualAgentModal] Failed to save agent config:', err);
-      showToast(`Ошибка сохранения: ${err.message}`, 'error');
-      saveBtn.disabled = false;
-      saveBtn.innerHTML = `<span>💾 Сохранить и привязать к Vault</span>`;
+      importStatusEl.innerHTML = `<span style="color:#ef4444;">✕ Ошибка импорта ссылки: ${escapeHtml(err.message)}</span>`;
+      return false;
+    }
+  }
+
+  const copyLinkHost = modal.querySelector('#cs-manual-copy-link-host') as HTMLElement | null;
+  const buildCurrentAgentLink = () => {
+    const host = hostCtrl.getValue().trim() || '127.0.0.1';
+    const port = parseInt(portCtrl.getValue().trim(), 10) || DEFAULT_AGENT_PORT;
+    const isHttps = isHttpsChecked;
+    const keyId = keyIdCtrl.getValue().trim() || generateRandomKeyId('cs_key');
+    const secret = cleanBase32(totpSecretCtrl.getValue()) || 'JBSWY3DPEHPK3PXP';
+    const rawRoots = rootsCtrl.getValue().split(',').map(r => r.trim()).filter(Boolean);
+    const nodeName = nodeNameCtrl ? nodeNameCtrl.getValue().trim() : (srv?.name || host);
+    const nodeId = nodeIdCtrl ? sanitizeServerId(nodeIdCtrl.getValue()) : (srv?.id || 'node');
+
+    return formatAgentConnectionLink({
+      keyId,
+      secret,
+      host,
+      port,
+      tls: isHttps,
+      roots: rawRoots,
+      nodeName,
+      nodeId
+    });
+  };
+  if (copyLinkHost && typeof cs.ui.renderCopyButton === 'function') {
+    controllers.push(
+      cs.ui.renderCopyButton(copyLinkHost, {
+        value: () => buildCurrentAgentLink(),
+        label: '📋 Скопировать ссылку cs-agent://',
+        copiedLabel: '✓ Скопировано',
+        title: 'Скопировать все параметры как ссылку подключения cs-agent://',
+        variant: 'ghost',
+        size: 'xs',
+        onCopied: (link: string) => {
+          showToast('Ссылка подключения cs-agent:// скопирована в буфер обмена!', 'success');
+          importStatusEl.innerHTML = `<span style="color:#38bdf8;">✓ Скопировано: <code style="word-break:break-all;">${escapeHtml(link)}</code></span>`;
+        }
+      })
+    );
+  }
+
+  controllers.push(
+    cs.ui.renderButton(modal.querySelector('#cs-manual-switch-to-batch-host') as HTMLElement, {
+      label: 'Пакетный импорт ссылок...',
+      iconHtml: ICONS.link,
+      title: 'Импортировать пачку ссылок cs-agent:// сразу',
+      variant: 'ghost',
+      size: 'xs',
+      onClick: () => {
+        closeModal();
+        openBatchImportLinksModal();
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-manual-import-btn-host') as HTMLElement, {
+      label: 'Импорт',
+      variant: 'secondary',
+      size: 'sm',
+      onClick: () => handleImportFromLink(importCtrl.getValue())
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-manual-gen-key-host') as HTMLElement, {
+      label: '🎲 Сгенерировать',
+      variant: 'ghost',
+      size: 'xs',
+      onClick: () => {
+        keyIdCtrl.setValue(generateRandomKeyId('cs_key'));
+        showToast('Сгенерирован новый Key ID (cs_key_...)', 'info');
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-manual-gen-secret-host') as HTMLElement, {
+      label: '🎲 Сгенерировать Base32',
+      variant: 'ghost',
+      size: 'xs',
+      onClick: () => {
+        totpSecretCtrl.setValue(generateRandomBase32(24));
+        updateLivePreviews();
+        showToast('Сгенерирован надежный 24-символьный Base32 секрет', 'info');
+      }
+    }),
+    cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-manual-cancel-host') as HTMLElement, {
+      label: 'Отмена',
+      variant: 'secondary',
+      size: 'sm',
+      onClick: closeModal
+    })
+  );
+
+  testBtnCtrl = cs.ui.renderButton(modal.querySelector('#cs-manual-test-host') as HTMLElement, {
+    label: '⚡ Проверить подключение',
+    variant: 'secondary',
+    size: 'sm',
+    onClick: () => { void runTestConnection(); }
+  });
+  controllers.push(testBtnCtrl);
+
+  updateLivePreviews();
+
+  const saveBtnCtrl = cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-manual-save-host') as HTMLElement, {
+    label: '💾 Сохранить и привязать к Vault',
+    variant: 'primary',
+    size: 'sm',
+    onClick: async () => {
+      const rawId = nodeIdCtrl ? nodeIdCtrl.getValue().trim() : initialId;
+      const sanitizedId = sanitizeServerId(rawId);
+      const nodeName = nodeNameCtrl ? nodeNameCtrl.getValue().trim() || sanitizedId : initialName || sanitizedId;
+
+      if (!sanitizedId) {
+        showToast('Укажите корректный ID узла', 'error');
+        return;
+      }
+
+      const host = hostCtrl.getValue().trim();
+      if (!host) {
+        showToast('Укажите хост или IP-адрес агента', 'error');
+        hostCtrl.focus();
+        return;
+      }
+
+      const port = parseInt(portCtrl.getValue().trim(), 10);
+      if (isNaN(port) || port < 1 || port > 65535) {
+        showToast('Укажите допустимый порт (1-65535)', 'error');
+        portCtrl.focus();
+        return;
+      }
+
+      const keyId = keyIdCtrl.getValue().trim() || generateRandomKeyId('cs_key');
+      const secret = cleanBase32(totpSecretCtrl.getValue());
+
+      if (totpSecretCtrl.getValue().trim() && !isValidBase32(secret)) {
+        showToast('TOTP секрет должен содержать не менее 16 символов Base32 (A-Z, 2-7)', 'error');
+        totpSecretCtrl.focus();
+        return;
+      }
+
+      const vaultSecretId = vaultIdCtrl.getValue().trim() || `agent:${sanitizedId}`;
+      const isHttps = isHttpsChecked;
+      const agentUrl = `${isHttps ? 'https' : 'http'}://${host}:${port}`;
+      const roots = rootsCtrl.getValue().split(',').map(r => r.trim()).filter(Boolean);
+
+      saveBtnCtrl.setDisabled(true);
+      saveBtnCtrl.setLoading(true);
+      saveBtnCtrl.setLabel('Сохранение в Vault...');
+
+      try {
+        const credsValue = JSON.stringify({ keyId, secret });
+
+        await saveVaultSecret({
+          id: vaultSecretId,
+          title: `Agent Credentials (${nodeName})`,
+          type: 'agent_credentials',
+          scope: 'shared',
+          pluginId: 'servers',
+          value: credsValue
+        });
+
+        const targetNode: ServerNode = srv ? { ...srv } : {
+          id: sanitizedId,
+          name: nodeName,
+          group: 'default',
+          tags: ['agent']
+        };
+
+        targetNode.id = sanitizedId;
+        targetNode.name = nodeName;
+        targetNode.connection = targetNode.connection || {};
+        targetNode.connection.agent = {
+          enabled: true,
+          url: agentUrl,
+          port,
+          vaultSecret: vaultSecretId,
+          tlsVerify: isHttps,
+          roots
+        };
+
+        await saveServer(targetNode);
+        await fleet.loadAndSyncServers();
+
+        showToast(`Узел ${nodeName} настроен и безопасно привязан к Vault!`, 'success');
+        onSaved?.(targetNode);
+        closeModal();
+      } catch (err: any) {
+        console.error('[ManualAgentModal] Failed to save agent config:', err);
+        showToast(`Ошибка сохранения: ${err.message}`, 'error');
+        saveBtnCtrl.setLoading(false);
+        saveBtnCtrl.setDisabled(false);
+        saveBtnCtrl.setLabel('💾 Сохранить и привязать к Vault');
+      }
     }
   });
+  controllers.push(saveBtnCtrl);
 }

@@ -1,3 +1,4 @@
+import { getCS, type VanillaButtonController, type VanillaInputController } from '@config-studio/plugin-sdk';
 import { DropdownController, DropdownOption } from '../types';
 import { store } from '../state';
 import { ICONS } from '../constants';
@@ -11,6 +12,9 @@ import { apiFetch } from '../api';
  */
 
 export async function openSendToFleetModal(filename: string, fileContent: string): Promise<void> {
+  const cs = getCS();
+  if (!cs?.ui) return;
+
   const servers = store.getServers();
 
   const targetOptions: DropdownOption[] = servers.map(s => {
@@ -31,7 +35,7 @@ export async function openSendToFleetModal(filename: string, fileContent: string
         badgeColor = 'purple';
       }
     }
-    const ping = store.getPingData(s.id) as any;
+    const ping = store.getPingData(s.id);
     return {
       value: s.id,
       label: s.name,
@@ -43,16 +47,18 @@ export async function openSendToFleetModal(filename: string, fileContent: string
     };
   });
 
-  let selectedTargetId = targetOptions[0]?.value || 'localhost';
-  let targetDropdownCtrl: DropdownController | null = null;
+  let selectedTargetId = String(targetOptions[0]?.value || 'localhost');
+  const controllers: Array<{ destroy?: () => void }> = [];
 
-  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+  const modalCtrl = cs.ui.renderModal({
     title: 'Отправить файл на узел флота',
     size: 'md',
     showFooter: true,
     footerJustify: 'end',
     onClose: () => {
-      try { targetDropdownCtrl?.destroy(); } catch (_) {}
+      while (controllers.length > 0) {
+        try { controllers.pop()?.destroy?.(); } catch (_) {}
+      }
     }
   });
 
@@ -61,7 +67,7 @@ export async function openSendToFleetModal(filename: string, fileContent: string
   modal.innerHTML = `
       <div class="cs-fleet-form-group">
         <label class="cs-fleet-form-label">Файл для отправки</label>
-        <input type="text" class="cs-fleet-form-input" value="${escapeHtml(filename)}" readonly style="opacity:0.75;cursor:not-allowed;" />
+        <div id="fleet-send-filename-host"></div>
       </div>
 
       <div class="cs-fleet-form-group">
@@ -71,28 +77,26 @@ export async function openSendToFleetModal(filename: string, fileContent: string
 
       <div class="cs-fleet-form-group">
         <label class="cs-fleet-form-label" id="fleet-send-dest-dir-label">Рабочая папка назначения</label>
-        <div style="display:flex;gap:8px;">
-          <input type="text" class="cs-fleet-form-input" id="fleet-send-dest-dir" value="/opt/test" placeholder="/opt/test" style="flex:1;" />
-          <button class="cs-fleet-btn-secondary" id="fleet-send-browse-btn" type="button" style="white-space:nowrap;">
-            ${ICONS.folder} <span>Обзор...</span>
-          </button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <div id="fleet-send-dest-dir-host" style="flex:1;"></div>
+          <div id="fleet-send-browse-host"></div>
         </div>
         <div id="fleet-send-folder-picker" style="display:none;" class="cs-remote-folder-picker">
           <div id="fleet-send-picker-crumbs" class="cs-remote-breadcrumbs"></div>
-          <div id="fleet-send-picker-items" style="display:flex;flex-direction:column;gap:2px;"></div>
+          <div id="fleet-send-picker-items-scroll"></div>
         </div>
       </div>
 
       <div class="cs-fleet-form-group">
         <label class="cs-fleet-form-label">Имя файла на целевом узле</label>
-        <input type="text" class="cs-fleet-form-input" id="fleet-send-dest-filename" value="${escapeHtml(filename)}" />
+        <div id="fleet-send-dest-filename-host"></div>
       </div>
   `;
 
   modalCtrl.footerEl.innerHTML = `
     <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
-      <button class="cs-fleet-btn-secondary" id="fleet-send-cancel">Отмена</button>
-      <button class="cs-fleet-btn-primary" id="fleet-send-submit">${ICONS.send} <span>Отправить</span></button>
+      <div id="fleet-send-cancel-host"></div>
+      <div id="fleet-send-submit-host"></div>
     </div>
   `;
 
@@ -100,55 +104,86 @@ export async function openSendToFleetModal(filename: string, fileContent: string
     modalCtrl.close();
   };
 
-  modalCtrl.footerEl.querySelector('#fleet-send-cancel')?.addEventListener('click', closeModal);
-
   const targetContainer = modal.querySelector('#fleet-send-target-container') as HTMLElement;
   const destDirLabel = modal.querySelector('#fleet-send-dest-dir-label') as HTMLElement;
-  const destDirInput = modal.querySelector('#fleet-send-dest-dir') as HTMLInputElement;
-  const destFilenameInput = modal.querySelector('#fleet-send-dest-filename') as HTMLInputElement;
-  const browseBtn = modal.querySelector('#fleet-send-browse-btn') as HTMLButtonElement;
   const pickerContainer = modal.querySelector('#fleet-send-folder-picker') as HTMLElement;
   const pickerCrumbs = modal.querySelector('#fleet-send-picker-crumbs') as HTMLElement;
-  const pickerItems = modal.querySelector('#fleet-send-picker-items') as HTMLElement;
-  const submitBtn = modalCtrl.footerEl.querySelector('#fleet-send-submit') as HTMLButtonElement;
+  const pickerScrollCtrl = cs.ui.renderScrollArea(modal.querySelector('#fleet-send-picker-items-scroll') as HTMLElement, {
+    orientation: 'vertical',
+    maxHeight: '140px'
+  });
+  controllers.push(pickerScrollCtrl);
+  const pickerItems = pickerScrollCtrl.contentEl as HTMLElement;
+  pickerItems.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
+
+  const fileCtrl = cs.ui.renderInput(modal.querySelector('#fleet-send-filename-host') as HTMLElement, {
+    value: filename,
+    readOnly: true,
+    disabled: true
+  });
+  const destDirCtrl: VanillaInputController = cs.ui.renderInput(modal.querySelector('#fleet-send-dest-dir-host') as HTMLElement, {
+    id: 'fleet-send-dest-dir',
+    value: '/opt/test',
+    placeholder: '/opt/test'
+  });
+  const destFilenameCtrl: VanillaInputController = cs.ui.renderInput(modal.querySelector('#fleet-send-dest-filename-host') as HTMLElement, {
+    id: 'fleet-send-dest-filename',
+    value: filename
+  });
+  controllers.push(fileCtrl, destDirCtrl, destFilenameCtrl);
+
+  let pickerActive = false;
+  const browseBtnCtrl: VanillaButtonController = cs.ui.renderButton(modal.querySelector('#fleet-send-browse-host') as HTMLElement, {
+    label: 'Обзор...',
+    iconHtml: ICONS.folder,
+    variant: 'secondary',
+    size: 'sm',
+    onClick: () => {
+      pickerActive = !pickerActive;
+      pickerContainer.style.display = pickerActive ? 'flex' : 'none';
+      if (pickerActive) {
+        loadFolderPicker(destDirCtrl.getValue() || (selectedTargetId === 'localhost' ? '' : '/'));
+      }
+    }
+  });
+  const cancelBtnCtrl = cs.ui.renderButton(modalCtrl.footerEl.querySelector('#fleet-send-cancel-host') as HTMLElement, {
+    label: 'Отмена',
+    variant: 'secondary',
+    size: 'sm',
+    onClick: closeModal
+  });
+  controllers.push(browseBtnCtrl, cancelBtnCtrl);
 
   function updateTargetDirState(srvId: string) {
     selectedTargetId = srvId;
     const srv = servers.find(s => s.id === srvId);
+    const destDirNative = modal.querySelector('#fleet-send-dest-dir') as HTMLInputElement | null;
     if (srvId === 'localhost') {
       destDirLabel.textContent = 'Рабочая папка на хосте (Localhost)';
-      destDirInput.placeholder = 'Корень рабочей области (или подпапка)';
-      destDirInput.value = (typeof localStorage !== 'undefined' && localStorage.getItem('cs_last_dir_local')) || '';
+      if (destDirNative) destDirNative.placeholder = 'Корень рабочей области (или подпапка)';
+      destDirCtrl.setValue((typeof localStorage !== 'undefined' && localStorage.getItem('cs_last_dir_local')) || '');
     } else {
       destDirLabel.textContent = `Рабочая папка на ${srv?.name || srvId}`;
-      destDirInput.placeholder = '/opt/test';
-      destDirInput.value = (typeof localStorage !== 'undefined' && localStorage.getItem(`cs_last_dir_${srvId}`)) || '/opt/test';
+      if (destDirNative) destDirNative.placeholder = '/opt/test';
+      destDirCtrl.setValue((typeof localStorage !== 'undefined' && localStorage.getItem(`cs_last_dir_${srvId}`)) || '/opt/test');
     }
     if (pickerActive) {
-      loadFolderPicker(destDirInput.value || (srvId === 'localhost' ? '' : '/'));
+      loadFolderPicker(destDirCtrl.getValue() || (srvId === 'localhost' ? '' : '/'));
     }
   }
 
+  let targetDropdownCtrl: DropdownController | null = null;
   if (targetContainer) {
-    targetDropdownCtrl = window.ConfigStudio!.ui!.renderDropdown(targetContainer, {
+    targetDropdownCtrl = cs.ui.renderDropdown(targetContainer, {
       options: targetOptions,
       value: selectedTargetId,
       placeholder: 'Выберите целевой узел...',
       searchable: targetOptions.length > 5,
       searchPlaceholder: 'Поиск узла...',
-      onChange: (val: string) => updateTargetDirState(val)
+      onChange: (val: any) => updateTargetDirState(String(val))
     });
+    controllers.push(targetDropdownCtrl);
   }
-
-  // Interactive Folder Picker
-  let pickerActive = false;
-  browseBtn.addEventListener('click', () => {
-    pickerActive = !pickerActive;
-    pickerContainer.style.display = pickerActive ? 'flex' : 'none';
-    if (pickerActive) {
-      loadFolderPicker(destDirInput.value || (selectedTargetId === 'localhost' ? '' : '/'));
-    }
-  });
 
   async function loadFolderPicker(dirPath: string) {
     pickerItems.innerHTML = '<div style="color:#8b949e;padding:6px;font-size:11px;">⏳ Чтение каталога...</div>';
@@ -201,7 +236,7 @@ export async function openSendToFleetModal(filename: string, fileContent: string
         } else {
           newPath = dirPath === '/' ? `/${item.name}` : `${dirPath.replace(/\/+$/, '')}/${item.name}`;
         }
-        destDirInput.value = newPath;
+        destDirCtrl.setValue(newPath);
         loadFolderPicker(newPath);
       });
       pickerItems.appendChild(row);
@@ -215,7 +250,7 @@ export async function openSendToFleetModal(filename: string, fileContent: string
     rootCrumb.className = 'cs-remote-crumb';
     rootCrumb.textContent = isLocal ? 'Корень' : '/';
     rootCrumb.addEventListener('click', () => {
-      destDirInput.value = isLocal ? '' : '/';
+      destDirCtrl.setValue(isLocal ? '' : '/');
       loadFolderPicker(isLocal ? '' : '/');
     });
     pickerCrumbs.appendChild(rootCrumb);
@@ -230,80 +265,88 @@ export async function openSendToFleetModal(filename: string, fileContent: string
       c.className = 'cs-remote-crumb';
       c.textContent = part;
       c.addEventListener('click', () => {
-        destDirInput.value = currentPath;
+        destDirCtrl.setValue(currentPath);
         loadFolderPicker(currentPath);
       });
       pickerCrumbs.appendChild(c);
     });
   }
 
-  // Submit Send Action
-  submitBtn.addEventListener('click', async () => {
-    const targetDir = destDirInput.value.trim();
-    const targetFilename = destFilenameInput.value.trim() || filename;
-    const targetServer = servers.find(s => s.id === selectedTargetId);
+  const submitBtnCtrl = cs.ui.renderButton(modalCtrl.footerEl.querySelector('#fleet-send-submit-host') as HTMLElement, {
+    label: 'Отправить',
+    iconHtml: ICONS.send,
+    variant: 'primary',
+    size: 'sm',
+    onClick: async () => {
+      const targetDir = destDirCtrl.getValue().trim();
+      const targetFilename = destFilenameCtrl.getValue().trim() || filename;
+      const targetServer = servers.find(s => s.id === selectedTargetId);
 
-    submitBtn.disabled = true;
-    submitBtn.innerHTML = `<span>⏳ Отправка...</span>`;
+      submitBtnCtrl.setDisabled(true);
+      submitBtnCtrl.setLoading(true);
+      submitBtnCtrl.setLabel('Отправка...');
 
-    try {
-      if (selectedTargetId === 'localhost') {
-        const fullPath = targetDir ? `${targetDir.replace(/\/+$/, '')}/${targetFilename}` : targetFilename;
-        await apiFetch('/api/fs/write', {
-          method: 'POST',
-          body: JSON.stringify({ path: fullPath, content: fileContent })
-        });
-        if (typeof localStorage !== 'undefined') localStorage.setItem('cs_last_dir_local', targetDir);
-      } else if (targetServer?.connection?.agent?.enabled && targetServer.connection.agent.url) {
-        const token = await getAgentAuthToken(targetServer);
-        const fullPath = targetDir ? `${targetDir.replace(/\/+$/, '')}/${targetFilename}` : `/${targetFilename}`;
-        const res = await fetch(`/api/remote-proxy/api/fs/write`, {
-          method: 'POST',
-          headers: {
-            'X-ConfigStudio-Web': '1',
-            'X-Remote-Target': targetServer.connection.agent.url,
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ path: fullPath, content: fileContent })
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || `HTTP ${res.status}`);
+      try {
+        if (selectedTargetId === 'localhost') {
+          const fullPath = targetDir ? `${targetDir.replace(/\/+$/, '')}/${targetFilename}` : targetFilename;
+          await apiFetch('/api/fs/write', {
+            method: 'POST',
+            body: JSON.stringify({ path: fullPath, content: fileContent })
+          });
+          if (typeof localStorage !== 'undefined') localStorage.setItem('cs_last_dir_local', targetDir);
+        } else if (targetServer?.connection?.agent?.enabled && targetServer.connection.agent.url) {
+          const token = await getAgentAuthToken(targetServer);
+          const fullPath = targetDir ? `${targetDir.replace(/\/+$/, '')}/${targetFilename}` : `/${targetFilename}`;
+          const res = await fetch(`/api/remote-proxy/api/fs/write`, {
+            method: 'POST',
+            headers: {
+              'X-ConfigStudio-Web': '1',
+              'X-Remote-Target': targetServer.connection.agent.url,
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ path: fullPath, content: fileContent })
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || `HTTP ${res.status}`);
+          }
+          if (typeof localStorage !== 'undefined') localStorage.setItem(`cs_last_dir_${targetServer.id}`, targetDir);
+        } else if (targetServer?.connection?.ssh?.enabled || targetServer?.host) {
+          const sshHost = targetServer.connection?.ssh?.host || targetServer.host || '';
+          const sshPort = targetServer.connection?.ssh?.port || targetServer.port || 22;
+          const sshUser = targetServer.connection?.ssh?.user || targetServer.user || 'root';
+          const sshIdentity = targetServer.connection?.ssh?.identity || targetServer.identity || '';
+
+          const fullPath = targetDir ? `${targetDir.replace(/\/+$/, '')}/${targetFilename}` : `/root/${targetFilename}`;
+          await apiFetch('/api/ssh/sftp/write', {
+            method: 'POST',
+            body: JSON.stringify({
+              host: sshHost,
+              port: sshPort,
+              user: sshUser,
+              identityId: sshIdentity,
+              path: fullPath,
+              content: fileContent
+            })
+          });
+          if (typeof localStorage !== 'undefined') localStorage.setItem(`cs_last_dir_${targetServer.id}`, targetDir);
         }
-        if (typeof localStorage !== 'undefined') localStorage.setItem(`cs_last_dir_${targetServer.id}`, targetDir);
-      } else if (targetServer?.connection?.ssh?.enabled || targetServer?.host) {
-        const sshHost = targetServer.connection?.ssh?.host || targetServer.host || '';
-        const sshPort = targetServer.connection?.ssh?.port || targetServer.port || 22;
-        const sshUser = targetServer.connection?.ssh?.user || targetServer.user || 'root';
-        const sshIdentity = targetServer.connection?.ssh?.identity || targetServer.identity || '';
 
-        const fullPath = targetDir ? `${targetDir.replace(/\/+$/, '')}/${targetFilename}` : `/root/${targetFilename}`;
-        await apiFetch('/api/ssh/sftp/write', {
-          method: 'POST',
-          body: JSON.stringify({
-            host: sshHost,
-            port: sshPort,
-            user: sshUser,
-            identityId: sshIdentity,
-            path: fullPath,
-            content: fileContent
-          })
-        });
-        if (typeof localStorage !== 'undefined') localStorage.setItem(`cs_last_dir_${targetServer.id}`, targetDir);
+        showToast(`Файл "${targetFilename}" успешно отправлен на ${targetServer?.name || 'Localhost'}!`, 'success');
+        if (typeof cs.refreshFiles === 'function') {
+          try {
+            await cs.refreshFiles();
+          } catch (_) {}
+        }
+        closeModal();
+      } catch (err: any) {
+        showToast(`Ошибка отправки: ${err.message}`, 'error');
+        submitBtnCtrl.setLoading(false);
+        submitBtnCtrl.setDisabled(false);
+        submitBtnCtrl.setLabel('Отправить');
       }
-
-      showToast(`Файл "${targetFilename}" успешно отправлен на ${targetServer?.name || 'Localhost'}!`, 'success');
-      if (typeof window.ConfigStudio?.refreshFiles === 'function') {
-        try {
-          await window.ConfigStudio.refreshFiles();
-        } catch (_) {}
-      }
-      closeModal();
-    } catch (err: any) {
-      showToast(`Ошибка отправки: ${err.message}`, 'error');
-      submitBtn.disabled = false;
-      submitBtn.innerHTML = `${ICONS.send} <span>Отправить</span>`;
     }
   });
+  controllers.push(submitBtnCtrl);
 }

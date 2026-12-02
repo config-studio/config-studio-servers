@@ -3,6 +3,7 @@
  * Modular TypeScript Entry Point
  */
 
+import { getCS } from '@config-studio/plugin-sdk';
 import { store } from './state';
 import { fleet } from './fleet';
 import { PLUGIN_ID } from './constants';
@@ -12,42 +13,49 @@ import { registerHeaderSwitcher } from './ui/headerSwitcher';
 import { registerSidebarPanel } from './ui/splitPanel';
 import { openSendToFleetModal } from './ui/sendFileModal';
 import { openBatchInstallModal } from './ui/batchInstallModal';
+import type { ServerNode } from './types';
 
 export function initServersPlugin(): void {
-  if (typeof window === 'undefined' || !window.ConfigStudio) {
+  const cs = getCS();
+  if (!cs) {
     return;
   }
 
   // 1. Context Menu: Send File to Fleet Node («Отправить на узел флота...»)
-  if (typeof window.ConfigStudio.registerContextMenu === 'function') {
-    window.ConfigStudio.registerContextMenu({
+  if (typeof cs.registerContextMenu === 'function') {
+    cs.registerContextMenu({
       id: 'fleet-send-file',
-      title: 'Отправить на узел флота...',
-      group: 'fleet',
+      pluginId: PLUGIN_ID,
+      label: 'Отправить на узел флота...',
+      icon: 'send',
+      group: 'tools',
       order: 15,
-      onClick: async (file: any) => {
-        let filename = file?.name || 'config.yaml';
-        let content = file?.content;
-        if (content === undefined) {
-          const activeFile = window.ConfigStudio?.getActiveFile?.();
-          if (activeFile && (!file || activeFile.name === file.name)) {
-            content = window.ConfigStudio?.getActiveContent?.() || activeFile.content || '';
-            filename = activeFile.name;
-          } else if (file?.path) {
-            try {
-              const res = await fetch(`/api/fs/read?path=${encodeURIComponent(file.path)}`, {
-                headers: { 'X-ConfigStudio-Web': '1' }
-              });
-              if (res.ok) {
-                const data = await res.json();
-                content = data.content || '';
-              } else {
-                console.warn('[Fleet] Failed to read file for send:', res.statusText);
-              }
-            } catch (err: any) {
-              console.warn('[Fleet] Error reading file for send:', err);
-              showToast('Не удалось прочитать файл: ' + (err.message || err), 'warning');
+      onClick: async (target) => {
+        const fileObj = typeof target === 'string'
+          ? { path: target, name: target.split('/').pop() }
+          : target;
+        let filename = fileObj?.name || 'config.yaml';
+        let content: string | undefined;
+
+        const activeFile = cs.getActiveFile?.();
+        if (activeFile && (!fileObj?.name || activeFile.name === fileObj.name)) {
+          content = cs.getActiveContent?.() || activeFile.content || '';
+          filename = activeFile.name;
+        } else if (fileObj?.path) {
+          try {
+            const res = await fetch(`/api/fs/read?path=${encodeURIComponent(fileObj.path)}`, {
+              headers: { 'X-ConfigStudio-Web': '1' }
+            });
+            if (res.ok) {
+              const data = await res.json();
+              content = data.content || '';
+            } else {
+              console.warn('[Fleet] Failed to read file for send:', res.statusText);
             }
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.warn('[Fleet] Error reading file for send:', err);
+            showToast('Не удалось прочитать файл: ' + msg, 'warning');
           }
         }
         openSendToFleetModal(filename, content || '');
@@ -60,8 +68,8 @@ export function initServersPlugin(): void {
   registerSidebarPanel();
 
   // 3. Inter-Plugin Service Registration
-  if (window.ConfigStudio.services && typeof window.ConfigStudio.services.register === 'function') {
-    window.ConfigStudio.services.register(
+  if (cs.services && typeof cs.services.register === 'function') {
+    cs.services.register(
       'fleet-manager',
       {
         getServers: () => store.getServers(),
@@ -76,7 +84,7 @@ export function initServersPlugin(): void {
         openBatchInstall: (ids?: string[]) => {
           openBatchInstallModal(ids);
         },
-        openManualAgent: (server?: any) => {
+        openManualAgent: (server?: ServerNode) => {
           fleet.openManualAgentModal(server);
         },
         openBatchImportLinks: () => {

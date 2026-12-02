@@ -1,6 +1,6 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { fleet } from '../fleet';
-import { ICONS } from '../constants';
-import { escapeHtml, showToast } from './domUtils';
+import { showToast } from './domUtils';
 import { fetchRawYaml, saveRawYaml } from '../api';
 
 /**
@@ -10,6 +10,7 @@ import { fetchRawYaml, saveRawYaml } from '../api';
  */
 
 export async function openRawYAMLModal(): Promise<void> {
+  const cs = getCS();
   let rawContent = '';
   try {
     rawContent = await fetchRawYaml();
@@ -18,9 +19,9 @@ export async function openRawYAMLModal(): Promise<void> {
     return;
   }
 
-  if (typeof window !== 'undefined' && window.ConfigStudio && typeof window.ConfigStudio.openCustomTab === 'function') {
+  if (typeof cs?.openCustomTab === 'function') {
     try {
-      await window.ConfigStudio.openCustomTab({
+      await cs.openCustomTab({
         path: 'fleet://servers.yaml',
         name: 'servers.yaml',
         content: rawContent,
@@ -38,12 +39,14 @@ export async function openRawYAMLModal(): Promise<void> {
     }
   }
 
+  if (!cs?.ui) return;
+
   const controllers: Array<{ destroy?: () => void }> = [];
   const cleanup = () => {
     while (controllers.length > 0) controllers.pop()?.destroy?.();
   };
 
-  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+  const modalCtrl = cs.ui.renderModal({
     title: 'Редактирование servers.yaml',
     size: 'lg',
     height: 'fixed',
@@ -57,7 +60,7 @@ export async function openRawYAMLModal(): Promise<void> {
   modal.style.padding = '16px';
   modal.innerHTML = `<div id="cs-fleet-yaml-host"></div>`;
 
-  const yamlCtrl = window.ConfigStudio!.ui!.renderTextarea(modal.querySelector('#cs-fleet-yaml-host') as HTMLElement, {
+  const yamlCtrl = cs.ui.renderTextarea(modal.querySelector('#cs-fleet-yaml-host') as HTMLElement, {
     value: rawContent,
     rows: 18,
     className: 'font-mono text-xs'
@@ -76,13 +79,13 @@ export async function openRawYAMLModal(): Promise<void> {
   }
 
   controllers.push(
-    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-yaml-cancel-host') as HTMLElement, {
+    cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-yaml-cancel-host') as HTMLElement, {
       label: 'Отмена',
       variant: 'secondary',
       size: 'sm',
       onClick: closeModal
     }),
-    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-yaml-save-host') as HTMLElement, {
+    cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-yaml-save-host') as HTMLElement, {
       label: 'Сохранить YAML',
       variant: 'primary',
       size: 'sm',

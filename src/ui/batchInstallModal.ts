@@ -1,3 +1,4 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { BatchInstallEvent, DropdownController } from '../types';
 import { store } from '../state';
 import { fleet } from '../fleet';
@@ -11,6 +12,9 @@ import { openBatchImportLinksModal } from './batchImportLinksModal';
  */
 
 export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
+  const cs = getCS();
+  if (!cs?.ui) return;
+
   const servers = store.getServers();
   const nonLocalServers = servers.filter(s => s.id !== 'localhost');
   if (nonLocalServers.length === 0) {
@@ -21,13 +25,16 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   let useSudoChecked = true;
   let skipHealthyChecked = true;
   const uiControllers: Array<{ destroy?: () => void }> = [];
-  const rowCheckMap = new Map<string, any>();
+  const rowCheckMap = new Map<string, { setChecked: (v: boolean) => void }>();
+  const drawerScrollMap = new Map<string, { destroy?: () => void }>();
   const cleanup = () => {
     while (uiControllers.length > 0) uiControllers.pop()?.destroy?.();
     rowCheckMap.clear();
+    drawerScrollMap.forEach(c => { try { c.destroy?.(); } catch (_) {} });
+    drawerScrollMap.clear();
   };
 
-  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+  const modalCtrl = cs.ui.renderModal({
     title: 'Массовая установка агента (Fleet Batch Provisioning)',
     size: 'lg',
     height: 'fixed',
@@ -73,11 +80,11 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         <div class="cs-fleet-form-grid" style="grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));gap:10px;">
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Порт агента</label>
-            <input type="number" id="cs-batch-port" class="cs-fleet-form-input" value="8085" />
+            <div id="cs-batch-port-host"></div>
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Параллелизм (потоки)</label>
-            <input type="number" id="cs-batch-concurrency" class="cs-fleet-form-input" value="4" min="1" max="10" />
+            <div id="cs-batch-concurrency-host"></div>
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Система службы</label>
@@ -97,9 +104,9 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
           Целевые серверы: <span id="cs-batch-selected-count" style="color:var(--cs-srv-accent);font-weight:700;">${selectedMap.size}</span> из ${nonLocalServers.length}
         </span>
         <div style="display:flex;gap:6px;">
-          <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-btn-no-agent" style="padding:3px 8px;font-size:11px;">Без агента</button>
-          <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-btn-all" style="padding:3px 8px;font-size:11px;">Все (${nonLocalServers.length})</button>
-          <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-btn-none" style="padding:3px 8px;font-size:11px;">Снять</button>
+          <div id="cs-batch-btn-no-agent-host"></div>
+          <div id="cs-batch-btn-all-host"></div>
+          <div id="cs-batch-btn-none-host"></div>
         </div>
       </div>
 
@@ -125,14 +132,25 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       </div>
   `;
 
+  const portCtrl = cs.ui.renderInput(modal.querySelector('#cs-batch-port-host') as HTMLElement, {
+    type: 'number',
+    value: '8085'
+  });
+  const concurrencyCtrl = cs.ui.renderInput(modal.querySelector('#cs-batch-concurrency-host') as HTMLElement, {
+    type: 'number',
+    value: '4'
+  });
+
   uiControllers.push(
-    window.ConfigStudio!.ui!.renderToggle(modal.querySelector('#cs-batch-sudo-host') as HTMLElement, {
+    portCtrl,
+    concurrencyCtrl,
+    cs.ui.renderToggle(modal.querySelector('#cs-batch-sudo-host') as HTMLElement, {
       checked: useSudoChecked,
       label: 'Использовать sudo',
       size: 'sm',
       onChange: (val: boolean) => { useSudoChecked = val; }
     }),
-    window.ConfigStudio!.ui!.renderCheckbox(modal.querySelector('#cs-batch-skip-healthy-host') as HTMLElement, {
+    cs.ui.renderCheckbox(modal.querySelector('#cs-batch-skip-healthy-host') as HTMLElement, {
       checked: skipHealthyChecked,
       label: 'Пропускать серверы с уже активным агентом',
       size: 'sm',
@@ -150,13 +168,14 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     { value: 'none', label: 'Без службы (nohup процесс)', subtitle: 'Временный запуск', badge: 'NOHUP', badgeColor: 'amber' }
   ];
 
-  serviceTypeDropdown = window.ConfigStudio!.ui!.renderDropdown(serviceTypeContainer, {
+  serviceTypeDropdown = cs.ui.renderDropdown(serviceTypeContainer, {
     options: svcOptions,
     value: 'auto',
     placeholder: 'Тип службы...'
   });
+  uiControllers.push(serviceTypeDropdown);
 
-  const targetScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
+  const targetScrollCtrl = cs.ui.renderScrollArea(
     modal.querySelector('#cs-batch-target-list-host') as HTMLElement,
     { orientation: 'vertical', maxHeight: '220px' }
   );
@@ -170,7 +189,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   const progressSection = modal.querySelector('#cs-batch-progress-section') as HTMLElement;
 
   let finishedDone = false;
-  const progressCtrl = window.ConfigStudio!.ui!.renderProgressBar(
+  const progressCtrl = cs.ui.renderProgressBar(
     modal.querySelector('#cs-batch-progress-bar-host') as HTMLElement,
     {
       value: 0,
@@ -181,13 +200,13 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       size: 'sm'
     }
   );
-  const closeBtnCtrl = window.ConfigStudio!.ui!.renderButton(closeHost, {
+  const closeBtnCtrl = cs.ui.renderButton(closeHost, {
     label: 'Закрыть',
     variant: 'secondary',
     size: 'sm',
     onClick: () => closeModal()
   });
-  const runBtnCtrl = window.ConfigStudio!.ui!.renderButton(runHost, {
+  const runBtnCtrl = cs.ui.renderButton(runHost, {
     label: `Начать установку (${selectedMap.size})`,
     iconHtml: ICONS.agent,
     variant: 'primary',
@@ -203,7 +222,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   });
   uiControllers.push(progressCtrl, closeBtnCtrl, runBtnCtrl);
 
-  const execScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
+  const execScrollCtrl = cs.ui.renderScrollArea(
     modal.querySelector('#cs-batch-execution-list-host') as HTMLElement,
     { orientation: 'vertical', maxHeight: '240px' }
   );
@@ -259,7 +278,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         </div>
       `;
 
-      const chkCtrl = window.ConfigStudio!.ui!.renderCheckbox(row.querySelector('.cs-batch-host-chk-host') as HTMLElement, {
+      const chkCtrl = cs!.ui!.renderCheckbox(row.querySelector('.cs-batch-host-chk-host') as HTMLElement, {
         size: 'sm',
         checked: isSel,
         onChange: (checked: boolean) => {
@@ -290,25 +309,40 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   renderTargetList();
 
   // Quick filter buttons
-  modal.querySelector('#cs-batch-btn-no-agent')?.addEventListener('click', () => {
-    if (isRunning) return;
-    selectedMap.clear();
-    nonLocalServers.filter(s => !s.connection?.agent?.enabled).forEach(s => selectedMap.add(s.id));
-    updateSelectionView();
-  });
-
-  modal.querySelector('#cs-batch-btn-all')?.addEventListener('click', () => {
-    if (isRunning) return;
-    selectedMap.clear();
-    nonLocalServers.forEach(s => selectedMap.add(s.id));
-    updateSelectionView();
-  });
-
-  modal.querySelector('#cs-batch-btn-none')?.addEventListener('click', () => {
-    if (isRunning) return;
-    selectedMap.clear();
-    updateSelectionView();
-  });
+  uiControllers.push(
+    cs.ui.renderButton(modal.querySelector('#cs-batch-btn-no-agent-host') as HTMLElement, {
+      label: 'Без агента',
+      variant: 'secondary',
+      size: 'xs',
+      onClick: () => {
+        if (isRunning) return;
+        selectedMap.clear();
+        nonLocalServers.filter(s => !s.connection?.agent?.enabled).forEach(s => selectedMap.add(s.id));
+        updateSelectionView();
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-batch-btn-all-host') as HTMLElement, {
+      label: `Все (${nonLocalServers.length})`,
+      variant: 'secondary',
+      size: 'xs',
+      onClick: () => {
+        if (isRunning) return;
+        selectedMap.clear();
+        nonLocalServers.forEach(s => selectedMap.add(s.id));
+        updateSelectionView();
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-batch-btn-none-host') as HTMLElement, {
+      label: 'Снять',
+      variant: 'secondary',
+      size: 'xs',
+      onClick: () => {
+        if (isRunning) return;
+        selectedMap.clear();
+        updateSelectionView();
+      }
+    })
+  );
 
   function closeModal() {
     if (batchAbortCtrl) {
@@ -317,9 +351,6 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       } catch (_) {}
       batchAbortCtrl = null;
     }
-    try {
-      serviceTypeDropdown?.destroy();
-    } catch (_) {}
     modalCtrl.close();
   }
 
@@ -375,19 +406,23 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       </div>
       ${
         hasLogs
-          ? `
-        <div class="cs-batch-log-drawer" style="display:none;margin-top:6px;background:#090d16;padding:8px;border-radius:6px;font-family:monospace;font-size:10.5px;max-height:100px;overflow-y:auto;color:#cbd5e1;line-height:1.4;">
-          ${st.logs!.map(l => `<div>${escapeHtml(l)}</div>`).join('')}
-        </div>
-      `
+          ? `<div class="cs-batch-log-drawer" style="display:none;margin-top:6px;background:#090d16;border-radius:6px;"></div>`
           : ''
       }
     `;
+
+    drawerScrollMap.get(st.serverId)?.destroy?.();
+    drawerScrollMap.delete(st.serverId);
 
     if (hasLogs) {
       const toggleBtn = card.querySelector('.cs-batch-log-toggle') as HTMLButtonElement;
       const drawer = card.querySelector('.cs-batch-log-drawer') as HTMLElement;
       if (toggleBtn && drawer) {
+        const scrollCtrl = cs!.ui!.renderScrollArea(drawer, { orientation: 'vertical', maxHeight: '100px' });
+        drawerScrollMap.set(st.serverId, scrollCtrl);
+        scrollCtrl.contentEl.style.cssText = 'padding:8px;font-family:monospace;font-size:10.5px;color:#cbd5e1;line-height:1.4;';
+        scrollCtrl.contentEl.innerHTML = st.logs!.map(l => `<div>${escapeHtml(l)}</div>`).join('');
+
         toggleBtn.addEventListener('click', e => {
           e.stopPropagation();
           const isOpen = drawer.style.display !== 'none';
@@ -416,11 +451,11 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     progressSection.style.display = 'flex';
 
     const targetIds = Array.from(selectedMap);
-    const customPort = parseInt((modal.querySelector('#cs-batch-port') as HTMLInputElement).value, 10) || 8085;
-    const concurrency = parseInt((modal.querySelector('#cs-batch-concurrency') as HTMLInputElement).value, 10) || 4;
+    const customPort = parseInt(portCtrl.getValue(), 10) || 8085;
+    const concurrency = Math.max(1, Math.min(10, parseInt(concurrencyCtrl.getValue(), 10) || 4));
     const useSudo = useSudoChecked;
     const skipHealthy = skipHealthyChecked;
-    const serviceType = (serviceTypeDropdown?.getValue?.() as string) || 'auto';
+    const serviceType = String(serviceTypeDropdown?.getValue?.() || 'auto');
 
     targetIds.forEach(id => {
       const srv = servers.find(s => s.id === id);

@@ -1,3 +1,4 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { store } from '../state';
 import { ICONS, PLUGIN_ID } from '../constants';
 import { createServerCard } from './serverCard';
@@ -10,21 +11,29 @@ import { openBatchImportLinksModal } from './batchImportLinksModal';
  * Registers the Fleet Manager panel in Config Studio's left sidebar.
  */
 
+interface SidebarPanelContainer extends HTMLElement {
+  _csUnsub?: () => void;
+  _csScrollCtrl?: { destroy?: () => void };
+  _csBtns?: Array<{ destroy?: () => void }>;
+}
+
 export function registerSidebarPanel(): void {
-  if (typeof window === 'undefined' || !window.ConfigStudio?.registerSplitPanel) {
+  const cs = getCS();
+  if (!cs?.registerSplitPanel) {
     return;
   }
 
-  window.ConfigStudio.registerSplitPanel({
+  cs.registerSplitPanel({
     id: 'fleet-sidebar-panel',
     pluginId: PLUGIN_ID,
     title: 'Флот серверов',
     icon: 'server',
-    order: 3,
+    open: false,
     render: (container: HTMLElement) => {
-      (container as any)._csUnsub?.();
-      (container as any)._csScrollCtrl?.destroy?.();
-      ((container as any)._csBtns || []).forEach((b: any) => b?.destroy?.());
+      const hostEl = container as SidebarPanelContainer;
+      hostEl._csUnsub?.();
+      hostEl._csScrollCtrl?.destroy?.();
+      (hostEl._csBtns || []).forEach(b => b?.destroy?.());
       container.innerHTML = '';
       const panel = document.createElement('div');
       panel.className = 'cs-fleet-sidebar-container';
@@ -45,9 +54,9 @@ export function registerSidebarPanel(): void {
       const importHost = panel.querySelector('#cs-fleet-sidebar-import-host') as HTMLElement | null;
       const batchHost = panel.querySelector('#cs-fleet-sidebar-batch-host') as HTMLElement | null;
       const addHost = panel.querySelector('#cs-fleet-sidebar-add-host') as HTMLElement | null;
-      if (importHost) {
+      if (importHost && cs.ui?.renderButton) {
         sidebarBtns.push(
-          window.ConfigStudio!.ui!.renderButton(importHost, {
+          cs.ui.renderButton(importHost, {
             label: 'Импорт',
             iconHtml: ICONS.link,
             title: 'Пакетный импорт ссылок cs-agent://',
@@ -57,9 +66,9 @@ export function registerSidebarPanel(): void {
           })
         );
       }
-      if (batchHost) {
+      if (batchHost && cs.ui?.renderButton) {
         sidebarBtns.push(
-          window.ConfigStudio!.ui!.renderButton(batchHost, {
+          cs.ui.renderButton(batchHost, {
             label: 'Массовая уст.',
             iconHtml: ICONS.agent,
             title: 'Массовая установка агента по SSH',
@@ -69,9 +78,9 @@ export function registerSidebarPanel(): void {
           })
         );
       }
-      if (addHost) {
+      if (addHost && cs.ui?.renderButton) {
         sidebarBtns.push(
-          window.ConfigStudio!.ui!.renderButton(addHost, {
+          cs.ui.renderButton(addHost, {
             label: 'Добавить',
             iconHtml: ICONS.plus,
             variant: 'primary',
@@ -82,12 +91,12 @@ export function registerSidebarPanel(): void {
       }
 
       const scrollHost = panel.querySelector('#cs-fleet-sidebar-scroll-host') as HTMLElement;
-      (container as any)._csBtns = sidebarBtns;
-      const scrollCtrl = window.ConfigStudio?.ui?.renderScrollArea?.(scrollHost, {
+      hostEl._csBtns = sidebarBtns;
+      const scrollCtrl = cs.ui?.renderScrollArea?.(scrollHost, {
         orientation: 'vertical',
         fillHeight: true
       });
-      (container as any)._csScrollCtrl = scrollCtrl;
+      hostEl._csScrollCtrl = scrollCtrl;
       const listEl = scrollCtrl ? scrollCtrl.contentEl : scrollHost;
       listEl.className = 'cs-fleet-sidebar-body';
 
@@ -103,7 +112,7 @@ export function registerSidebarPanel(): void {
       updateCards();
       container.appendChild(panel);
 
-      (container as any)._csUnsub = store.subscribe(() => {
+      hostEl._csUnsub = store.subscribe(() => {
         updateCards();
       });
     }

@@ -1,3 +1,4 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { ServerNode } from './types';
 import { TOTP_STEP_SECONDS } from './constants';
 
@@ -19,8 +20,7 @@ export function isValidBase32(secret: string): boolean {
 export function generateRandomBase32(length: number = 24): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let result = '';
-  const cryptoObj =
-    typeof window !== 'undefined' && window.crypto ? window.crypto : (globalThis as any).crypto;
+  const cryptoObj = typeof window !== 'undefined' && window.crypto ? window.crypto : globalThis.crypto;
   if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
     const bytes = new Uint8Array(length);
     cryptoObj.getRandomValues(bytes);
@@ -37,8 +37,7 @@ export function generateRandomBase32(length: number = 24): string {
 
 export function generateRandomKeyId(prefix: string = 'cs_key'): string {
   const bytes = new Uint8Array(16);
-  const cryptoObj =
-    typeof window !== 'undefined' && window.crypto ? window.crypto : (globalThis as any).crypto;
+  const cryptoObj = typeof window !== 'undefined' && window.crypto ? window.crypto : globalThis.crypto;
   if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
     cryptoObj.getRandomValues(bytes);
     const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
@@ -234,7 +233,7 @@ export function formatAgentConnectionLink(info: {
   return `cs-agent://${keyId}:${secret}@${host}:${port}/${queryPart}#${encodeURIComponent(name)}`;
 }
 
-export function base32Decode(str: string): Uint8Array {
+export function base32Decode(str: string): Uint8Array<ArrayBuffer> {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const cleanStr = (str || '').toUpperCase().replace(/=+$/, '');
   let bits = '';
@@ -243,7 +242,7 @@ export function base32Decode(str: string): Uint8Array {
     if (val === -1) continue;
     bits += val.toString(2).padStart(5, '0');
   }
-  const bytes = new Uint8Array(Math.floor(bits.length / 8));
+  const bytes = new Uint8Array(new ArrayBuffer(Math.floor(bits.length / 8)));
   for (let i = 0; i < bytes.length; i++) {
     bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
   }
@@ -268,7 +267,7 @@ export async function generateTOTPWebCrypto(
     const cryptoSubtle =
       typeof window !== 'undefined' && window.crypto?.subtle
         ? window.crypto.subtle
-        : (globalThis as any).crypto?.subtle;
+        : globalThis.crypto?.subtle;
 
     if (!cryptoSubtle) {
       console.warn('[TOTP] crypto.subtle is not available in current environment');
@@ -307,8 +306,9 @@ export async function getAgentAuthToken(server: ServerNode): Promise<string> {
   let secretVal: any = null;
 
   try {
-    if (typeof window !== 'undefined' && window.ConfigStudio?.secrets?.get) {
-      secretVal = await window.ConfigStudio.secrets.get(secretId);
+    const cs = getCS();
+    if (cs?.secrets?.get) {
+      secretVal = await cs.secrets.get(secretId);
     }
   } catch (err) {
     console.warn(`[getAgentAuthToken] Failed to read secret ${secretId} from bridge:`, err);

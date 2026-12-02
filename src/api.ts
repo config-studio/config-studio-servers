@@ -1,3 +1,4 @@
+import { getCS, type SecretCategory, type SecretItem } from '@config-studio/plugin-sdk';
 import { ServerNode } from './types';
 
 /**
@@ -101,9 +102,20 @@ export async function saveVaultSecret(item: {
   pluginId?: string;
   value: string;
 }): Promise<any> {
-  if (typeof window !== 'undefined' && window.ConfigStudio?.secrets?.set) {
+  const cs = getCS();
+  if (cs?.secrets?.set) {
     try {
-      await window.ConfigStudio.secrets.set(item as any);
+      const secretPayload: SecretItem & Record<string, any> = {
+        id: item.id,
+        label: item.title,
+        category: item.type as SecretCategory,
+        title: item.title,
+        type: item.type,
+        scope: item.scope || 'shared',
+        pluginId: item.pluginId || 'servers',
+        value: item.value
+      };
+      await cs.secrets.set(secretPayload);
       return { success: true };
     } catch (err) {
       console.warn('[saveVaultSecret] Bridge set failed, falling back to REST API:', err);
@@ -125,9 +137,10 @@ export async function saveVaultSecret(item: {
 
 export async function getVaultSecret(id: string): Promise<any> {
   if (!id) return null;
-  if (typeof window !== 'undefined' && window.ConfigStudio?.secrets?.get) {
+  const cs = getCS();
+  if (cs?.secrets?.get) {
     try {
-      const val = await window.ConfigStudio.secrets.get(id);
+      const val = await cs.secrets.get(id);
       if (val) return val;
     } catch (_) {}
   }

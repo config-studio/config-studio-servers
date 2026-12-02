@@ -1,3 +1,4 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { ServerNode } from './types';
 import { store } from './state';
 import { PING_CONCURRENCY, TOTP_REFRESH_INTERVAL_MS } from './constants';
@@ -59,19 +60,20 @@ export class FleetController {
     if (server.id === 'localhost') {
       this.clearTotpTimer();
 
+      const cs = getCS();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('cs:switch-sidebar-tab', { detail: 'workspaces' }));
-        if (typeof window.ConfigStudio?.setRemoteEndpoint === 'function') {
-          window.ConfigStudio.setRemoteEndpoint(null);
-        }
-        if (window.ConfigStudio?.sysinfo?.setActiveNode) {
-          window.ConfigStudio.sysinfo.setActiveNode('localhost', 'Localhost');
-        }
-        if (typeof window.ConfigStudio?.refreshFiles === 'function') {
-          try {
-            await window.ConfigStudio.refreshFiles();
-          } catch (_) {}
-        }
+      }
+      if (typeof cs?.setRemoteEndpoint === 'function') {
+        cs.setRemoteEndpoint(null);
+      }
+      if (cs?.sysinfo?.setActiveNode) {
+        cs.sysinfo.setActiveNode('localhost', 'Localhost');
+      }
+      if (typeof cs?.refreshFiles === 'function') {
+        try {
+          await cs.refreshFiles();
+        } catch (_) {}
       }
       showToast('Переключено на локальный инстанс', 'info');
       return;
@@ -106,18 +108,21 @@ export class FleetController {
 
     this.clearTotpTimer();
 
+    const cs = getCS();
     if (typeof window !== 'undefined') {
       // Switch sidebar tab back to workspaces tree so agent files are visible
       window.dispatchEvent(new CustomEvent('cs:switch-sidebar-tab', { detail: 'workspaces' }));
+    }
 
+    if (cs) {
       const initialToken = await getAgentAuthToken(server);
 
       // Direct endpoint connection
-      if (typeof window.ConfigStudio?.setRemoteEndpoint === 'function') {
-        window.ConfigStudio.setRemoteEndpoint(url, initialToken);
+      if (typeof cs.setRemoteEndpoint === 'function') {
+        cs.setRemoteEndpoint(url, initialToken);
       }
-      if (window.ConfigStudio?.sysinfo?.setActiveNode) {
-        window.ConfigStudio.sysinfo.setActiveNode(server.id, server.name);
+      if (cs.sysinfo?.setActiveNode) {
+        cs.sysinfo.setActiveNode(server.id, server.name);
       }
 
       // Start TOTP refresher so dynamic OTP stays valid continuously
@@ -128,17 +133,17 @@ export class FleetController {
         }
         try {
           const freshToken = await getAgentAuthToken(server);
-          if (freshToken && typeof window.ConfigStudio?.setRemoteEndpoint === 'function') {
-            window.ConfigStudio.setRemoteEndpoint(url, freshToken);
+          if (freshToken && typeof cs.setRemoteEndpoint === 'function') {
+            cs.setRemoteEndpoint(url, freshToken);
           }
         } catch (err) {
           console.warn('[Fleet] TOTP interval refresh error:', err);
         }
       }, TOTP_REFRESH_INTERVAL_MS);
 
-      if (typeof window.ConfigStudio?.refreshFiles === 'function') {
+      if (typeof cs.refreshFiles === 'function') {
         try {
-          await window.ConfigStudio.refreshFiles();
+          await cs.refreshFiles();
         } catch (_) {}
       }
     }
@@ -153,18 +158,18 @@ export class FleetController {
     const hostObj = syncSSHHost(server);
     this.clearTotpTimer();
 
-    if (typeof window !== 'undefined') {
-      // Reset remote endpoint so workspace/local/sftp is active
-      if (typeof window.ConfigStudio?.setRemoteEndpoint === 'function') {
-        window.ConfigStudio.setRemoteEndpoint(null);
-      }
+    const cs = getCS();
+    if (typeof cs?.setRemoteEndpoint === 'function') {
+      cs.setRemoteEndpoint(null);
+    }
 
+    if (typeof window !== 'undefined') {
       // Switch sidebar tab to SFTP
       window.dispatchEvent(new CustomEvent('cs:switch-sidebar-tab', { detail: 'sftp' }));
       window.dispatchEvent(new CustomEvent('cs:open-sftp-host', { detail: hostObj || server.connection?.ssh }));
-      if (typeof window.ConfigStudio?.openSftp === 'function') {
-        window.ConfigStudio.openSftp(hostObj || server.connection?.ssh);
-      }
+    }
+    if (typeof cs?.openSftp === 'function') {
+      cs.openSftp(hostObj || server.connection?.ssh);
     }
 
     showToast(`Открыт SFTP проводник: ${server.name}`, 'info');
@@ -179,11 +184,12 @@ export class FleetController {
 
     const hostObj = syncSSHHost(server);
 
+    const cs = getCS();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('cs:open-ssh-terminal', { detail: hostObj || server.connection?.ssh }));
-      if (typeof window.ConfigStudio?.openTerminal === 'function') {
-        window.ConfigStudio.openTerminal(hostObj || server.connection?.ssh);
-      }
+    }
+    if (typeof cs?.openTerminal === 'function') {
+      cs.openTerminal(hostObj || server.connection?.ssh);
     }
 
     showToast(`Запуск SSH шелла к ${server.name}...`, 'info');

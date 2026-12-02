@@ -1,5 +1,5 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { ServerNode } from '../types';
-import { ICONS } from '../constants';
 import { escapeHtml, showToast } from './domUtils';
 import { getAgentAuthToken } from '../crypto';
 
@@ -14,6 +14,10 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
     return;
   }
 
+  const cs = getCS();
+  if (!cs?.ui) return;
+  const ui = cs.ui;
+
   const agentUrl = server.connection.agent.url;
 
   let metricsChecked = true;
@@ -23,7 +27,7 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
     while (controllers.length > 0) controllers.pop()?.destroy?.();
   };
 
-  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+  const modalCtrl = cs.ui.renderModal({
     title: `Токены мониторинга (${server.name})`,
     subtitle: 'Изолированные Read-Only токены для Prometheus, Grafana, Zabbix или CI/CD',
     size: 'md',
@@ -57,22 +61,22 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
     </div>
   `;
 
-  const idCtrl = window.ConfigStudio!.ui!.renderInput(modal.querySelector('#cs-new-tok-id-host') as HTMLElement, {
+  const idCtrl = cs.ui.renderInput(modal.querySelector('#cs-new-tok-id-host') as HTMLElement, {
     placeholder: 'ID (например: prometheus)'
   });
-  const descCtrl = window.ConfigStudio!.ui!.renderInput(modal.querySelector('#cs-new-tok-desc-host') as HTMLElement, {
+  const descCtrl = cs.ui.renderInput(modal.querySelector('#cs-new-tok-desc-host') as HTMLElement, {
     placeholder: 'Описание'
   });
   controllers.push(
     idCtrl,
     descCtrl,
-    window.ConfigStudio!.ui!.renderCheckbox(modal.querySelector('#top-metrics-host') as HTMLElement, {
+    cs.ui.renderCheckbox(modal.querySelector('#top-metrics-host') as HTMLElement, {
       checked: metricsChecked,
       label: 'metrics (Prometheus)',
       size: 'sm',
       onChange: (val: boolean) => { metricsChecked = val; }
     }),
-    window.ConfigStudio!.ui!.renderCheckbox(modal.querySelector('#top-health-host') as HTMLElement, {
+    cs.ui.renderCheckbox(modal.querySelector('#top-health-host') as HTMLElement, {
       checked: healthChecked,
       label: 'health (Uptime)',
       size: 'sm',
@@ -82,7 +86,7 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
 
   const closeModal = () => modalCtrl.close();
   controllers.push(
-    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-tok-close-host') as HTMLElement, {
+    cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-tok-close-host') as HTMLElement, {
       label: 'Закрыть',
       variant: 'secondary',
       size: 'sm',
@@ -92,7 +96,7 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
 
   const listHost = modal.querySelector('#cs-tokens-list-host') as HTMLElement;
   let errorText = '';
-  const tokensListCtrl = window.ConfigStudio!.ui!.renderList(listHost, {
+  const tokensListCtrl = cs.ui.renderList(listHost, {
     variant: 'cards',
     dense: true,
     scrollable: true,
@@ -151,15 +155,13 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
               if (navigator.clipboard?.writeText) {
                 navigator.clipboard.writeText(tok.token);
                 showToast('Токен скопирован в буфер обмена!', 'success');
-              } else if (typeof window.ConfigStudio?.ui?.prompt === 'function') {
-                await window.ConfigStudio.ui.prompt({
+              } else {
+                await ui.prompt({
                   title: 'Токен мониторинга',
                   label: 'Скопируйте токен',
                   defaultValue: tok.token,
                   confirmText: 'Закрыть'
                 });
-              } else {
-                prompt('Скопируйте токен:', tok.token);
               }
             }
           },
@@ -168,16 +170,13 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
             variant: 'danger' as const,
             size: 'xs' as const,
             onClick: async () => {
-              const message = `Удалить токен ${tok.id}?`;
-              const confirmed = typeof window.ConfigStudio?.ui?.confirm === 'function'
-                ? await window.ConfigStudio.ui.confirm({
-                    title: 'Удаление токена',
-                    message,
-                    confirmText: 'Удалить',
-                    cancelText: 'Отмена',
-                    variant: 'danger'
-                  })
-                : confirm(message);
+              const confirmed = await ui.confirm({
+                title: 'Удаление токена',
+                message: `Удалить токен ${tok.id}?`,
+                confirmText: 'Удалить',
+                cancelText: 'Отмена',
+                variant: 'danger'
+              });
               if (!confirmed) return;
               const token = await getAgentAuthToken(server);
               await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
@@ -197,7 +196,7 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
   }
 
   controllers.push(
-    window.ConfigStudio!.ui!.renderButton(modal.querySelector('#cs-btn-create-tok-host') as HTMLElement, {
+    cs.ui.renderButton(modal.querySelector('#cs-btn-create-tok-host') as HTMLElement, {
       label: 'Сгенерировать токен',
       variant: 'primary',
       size: 'xs',

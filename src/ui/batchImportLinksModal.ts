@@ -1,3 +1,4 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { ServerNode } from '../types';
 import { store } from '../state';
 import { fleet } from '../fleet';
@@ -18,8 +19,10 @@ import { saveServer, saveVaultSecret } from '../api';
  */
 
 export function openBatchImportLinksModal(): void {
+  const cs = getCS();
+  if (!cs?.ui) return;
+
   const existingServers = store.getServers();
-  const existingGroups = Array.from(new Set(existingServers.map(s => s.group).filter(Boolean)));
   const existingIds = new Set(existingServers.map(s => s.id));
 
   let conflictModeVal = 'update';
@@ -32,7 +35,7 @@ export function openBatchImportLinksModal(): void {
   let isImporting = false;
   let isPinging = false;
 
-  const modalCtrl = window.ConfigStudio!.ui!.renderModal({
+  const modalCtrl = cs.ui.renderModal({
     title: 'Пакетный импорт агентов по ссылкам (Batch Link Import)',
     size: 'lg',
     height: 'fixed',
@@ -57,24 +60,13 @@ export function openBatchImportLinksModal(): void {
             Ссылки подключения (по одной на строку или фрагменты логов)
           </label>
           <div style="display:flex;gap:6px;">
-            <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-links-paste-btn" style="padding:2px 8px;font-size:11px;">
-              📋 Вставить
-            </button>
-            <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-links-sample-btn" style="padding:2px 8px;font-size:11px;">
-              Пример
-            </button>
-            <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-links-clear-btn" style="padding:2px 8px;font-size:11px;">
-              Очистить
-            </button>
+            <div id="cs-batch-links-paste-host"></div>
+            <div id="cs-batch-links-sample-host"></div>
+            <div id="cs-batch-links-clear-host"></div>
           </div>
         </div>
 
-        <textarea
-          id="cs-batch-links-textarea"
-          class="cs-fleet-form-input"
-          style="width:100%;height:100px;font-family:monospace;font-size:11px;resize:vertical;line-height:1.4;"
-          placeholder="cs-agent://cs_key_...:BASE32...@192.168.1.10:8085/?roots=/opt/projects#prod-web-01&#10;cs-agent://cs_key_...:BASE32...@192.168.1.11:8085/?roots=/opt/projects#prod-web-02"
-        ></textarea>
+        <div id="cs-batch-links-textarea-host"></div>
 
         <!-- Live Parse Summary Bar -->
         <div id="cs-batch-parse-summary" style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--cs-srv-text-muted);">
@@ -89,14 +81,11 @@ export function openBatchImportLinksModal(): void {
         <div class="cs-fleet-form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Группа флота</label>
-            <input type="text" id="cs-batch-group" class="cs-fleet-form-input" list="cs-batch-existing-groups" value="Agents" />
-            <datalist id="cs-batch-existing-groups">
-              ${existingGroups.map(g => `<option value="${escapeHtml(g)}"></option>`).join('')}
-            </datalist>
+            <div id="cs-batch-group-host"></div>
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">Теги узлов (через запятую)</label>
-            <input type="text" id="cs-batch-tags" class="cs-fleet-form-input" value="agent, remote" />
+            <div id="cs-batch-tags-host"></div>
           </div>
           <div class="cs-fleet-form-group">
             <label class="cs-fleet-form-label">При совпадении ID в инвентаре</label>
@@ -112,11 +101,9 @@ export function openBatchImportLinksModal(): void {
             Распознанные серверы: <span id="cs-batch-selected-stat" style="color:var(--cs-srv-accent);font-weight:700;">0 / 0</span>
           </div>
           <div style="display:flex;gap:6px;">
-            <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-btn-select-all" style="padding:2px 8px;font-size:11px;">Выбрать все</button>
-            <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-btn-deselect-all" style="padding:2px 8px;font-size:11px;">Снять</button>
-            <button type="button" class="cs-fleet-btn-secondary" id="cs-batch-btn-ping-all" style="padding:2px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;">
-              ⚡ <span>Проверить связь</span>
-            </button>
+            <div id="cs-batch-btn-select-all-host"></div>
+            <div id="cs-batch-btn-deselect-all-host"></div>
+            <div id="cs-batch-btn-ping-all-host"></div>
           </div>
         </div>
 
@@ -143,22 +130,19 @@ export function openBatchImportLinksModal(): void {
   // Close handlers
   const closeModal = async () => {
     if (isImporting) {
-      const msg = 'Импорт узлов находится в процессе выполнения. Прервать закрытие?';
-      const ok = typeof window.ConfigStudio?.ui?.confirm === 'function'
-        ? await window.ConfigStudio.ui.confirm({
-            title: 'Прервать импорт?',
-            message: msg,
-            confirmText: 'Прервать',
-            cancelText: 'Продолжить',
-            variant: 'warning'
-          })
-        : confirm(msg);
+      const ok = await cs.ui!.confirm({
+        title: 'Прервать импорт?',
+        message: 'Импорт узлов находится в процессе выполнения. Прервать закрытие?',
+        confirmText: 'Прервать',
+        cancelText: 'Продолжить',
+        variant: 'warning'
+      });
       if (!ok) return;
     }
     modalCtrl.close();
   };
   controllers.push(
-    window.ConfigStudio!.ui!.renderButton(modalCtrl.footerEl.querySelector('#cs-batch-links-cancel-host') as HTMLElement, {
+    cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-batch-links-cancel-host') as HTMLElement, {
       label: 'Отмена',
       variant: 'secondary',
       size: 'sm',
@@ -166,18 +150,29 @@ export function openBatchImportLinksModal(): void {
     })
   );
 
-  // Elements
-  const textarea = modal.querySelector('#cs-batch-links-textarea') as HTMLTextAreaElement;
+  // Elements & UI controllers
+  const textareaCtrl = cs.ui.renderTextarea(modal.querySelector('#cs-batch-links-textarea-host') as HTMLElement, {
+    rows: 4,
+    className: 'font-mono text-xs',
+    placeholder: 'cs-agent://cs_key_...:BASE32...@192.168.1.10:8085/?roots=/opt/projects#prod-web-01\ncs-agent://cs_key_...:BASE32...@192.168.1.11:8085/?roots=/opt/projects#prod-web-02',
+    onChange: () => updateParsedView()
+  });
+  const groupCtrl = cs.ui.renderInput(modal.querySelector('#cs-batch-group-host') as HTMLElement, {
+    value: 'Agents'
+  });
+  const tagsCtrl = cs.ui.renderInput(modal.querySelector('#cs-batch-tags-host') as HTMLElement, {
+    value: 'agent, remote'
+  });
+  controllers.push(textareaCtrl, groupCtrl, tagsCtrl);
+
   const summaryEl = modal.querySelector('#cs-batch-parse-summary') as HTMLElement;
   const badgeEl = modal.querySelector('#cs-batch-count-badge') as HTMLElement;
   const previewSection = modal.querySelector('#cs-batch-preview-section') as HTMLElement;
   const previewTableHost = modal.querySelector('#cs-batch-preview-table-host') as HTMLElement;
   const selectedStatEl = modal.querySelector('#cs-batch-selected-stat') as HTMLElement;
   const footerInfoEl = modalCtrl.footerEl.querySelector('#cs-batch-footer-info') as HTMLElement;
-  const groupInput = modal.querySelector('#cs-batch-group') as HTMLInputElement;
-  const tagsInput = modal.querySelector('#cs-batch-tags') as HTMLInputElement;
 
-  const progressCtrl = window.ConfigStudio!.ui!.renderProgressBar(
+  const progressCtrl = cs.ui.renderProgressBar(
     modal.querySelector('#cs-batch-progress-bar-host') as HTMLElement,
     {
       value: 0,
@@ -189,7 +184,7 @@ export function openBatchImportLinksModal(): void {
   );
   controllers.push(progressCtrl);
 
-  const submitBtnCtrl = window.ConfigStudio!.ui!.renderButton(
+  const submitBtnCtrl = cs.ui.renderButton(
     modalCtrl.footerEl.querySelector('#cs-batch-import-submit-host') as HTMLElement,
     {
       label: 'Импортировать в флот',
@@ -203,7 +198,7 @@ export function openBatchImportLinksModal(): void {
   controllers.push(submitBtnCtrl);
 
   controllers.push(
-    window.ConfigStudio!.ui!.renderDropdown(modal.querySelector('#cs-batch-conflict-mode-host') as HTMLElement, {
+    cs.ui.renderDropdown(modal.querySelector('#cs-batch-conflict-mode-host') as HTMLElement, {
       size: 'sm',
       value: conflictModeVal,
       options: [
@@ -218,7 +213,7 @@ export function openBatchImportLinksModal(): void {
   );
 
   const progressSection = modal.querySelector('#cs-batch-progress-section') as HTMLElement;
-  const logScrollCtrl = window.ConfigStudio!.ui!.renderScrollArea(
+  const logScrollCtrl = cs.ui.renderScrollArea(
     modal.querySelector('#cs-batch-log-console-host') as HTMLElement,
     { orientation: 'vertical', maxHeight: '120px' }
   );
@@ -237,7 +232,7 @@ export function openBatchImportLinksModal(): void {
 
   // Update UI and table after parse
   function updateParsedView() {
-    const rawText = textarea.value.trim();
+    const rawText = textareaCtrl.getValue().trim();
     if (!rawText) {
       parsedItems = [];
       previewSection.style.display = 'none';
@@ -291,7 +286,7 @@ export function openBatchImportLinksModal(): void {
     updateSubmitState();
   }
 
-  const previewTableCtrl = window.ConfigStudio!.ui!.renderTable(previewTableHost, {
+  const previewTableCtrl = cs.ui.renderTable(previewTableHost, {
     dense: true,
     selectable: true,
     maxHeight: '230px',
@@ -320,7 +315,7 @@ export function openBatchImportLinksModal(): void {
         key: 'nodeName',
         label: 'Имя узла',
         render: (item: any, idx: number) => ({
-          html: `<input type="text" class="cs-fleet-form-input cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" style="padding:2px 6px;font-size:11px;width:120px;" />`
+          html: `<input type="text" class="cs-batch-item-name" data-idx="${idx}" value="${escapeHtml(item.nodeName)}" />`
         })
       },
       {
@@ -435,66 +430,88 @@ export function openBatchImportLinksModal(): void {
     renderTable();
   }
 
-  modal.querySelector('#cs-batch-btn-ping-all')?.addEventListener('click', async () => {
-    if (isPinging) return;
-    isPinging = true;
-    const pingBtn = modal.querySelector('#cs-batch-btn-ping-all') as HTMLButtonElement;
-    pingBtn.disabled = true;
-    pingBtn.innerHTML = '⌛ <span>Проверка...</span>';
+  const pingBtnCtrl = cs.ui.renderButton(modal.querySelector('#cs-batch-btn-ping-all-host') as HTMLElement, {
+    label: '⚡ Проверить связь',
+    variant: 'secondary',
+    size: 'xs',
+    onClick: async () => {
+      if (isPinging) return;
+      isPinging = true;
+      pingBtnCtrl.setDisabled(true);
+      pingBtnCtrl.setLoading(true);
+      pingBtnCtrl.setLabel('Проверка...');
 
-    const selectedIndices = parsedItems.map((item, idx) => item.selected ? idx : -1).filter(i => i >= 0);
-    await Promise.allSettled(selectedIndices.map(idx => pingItem(idx)));
+      const selectedIndices = parsedItems.map((item, idx) => item.selected ? idx : -1).filter(i => i >= 0);
+      await Promise.allSettled(selectedIndices.map(idx => pingItem(idx)));
 
-    pingBtn.disabled = false;
-    pingBtn.innerHTML = '⚡ <span>Проверить связь</span>';
-    isPinging = false;
-  });
-
-  // Action Buttons
-  modal.querySelector('#cs-batch-btn-select-all')?.addEventListener('click', () => {
-    parsedItems.forEach(i => i.selected = true);
-    renderTable();
-    updateSubmitState();
-  });
-
-  modal.querySelector('#cs-batch-btn-deselect-all')?.addEventListener('click', () => {
-    parsedItems.forEach(i => i.selected = false);
-    renderTable();
-    updateSubmitState();
-  });
-
-  textarea.addEventListener('input', () => {
-    updateParsedView();
-  });
-
-  // Paste from clipboard
-  modal.querySelector('#cs-batch-links-paste-btn')?.addEventListener('click', async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        textarea.value = text;
-        updateParsedView();
-        showToast('Ссылки успешно вставлены из буфера обмена', 'success');
-      }
-    } catch (err) {
-      showToast('Не удалось получить доступ к буферу обмена. Вставьте вручную (Ctrl+V)', 'warning');
+      pingBtnCtrl.setLoading(false);
+      pingBtnCtrl.setDisabled(false);
+      pingBtnCtrl.setLabel('⚡ Проверить связь');
+      isPinging = false;
     }
   });
 
-  // Clear button
-  modal.querySelector('#cs-batch-links-clear-btn')?.addEventListener('click', () => {
-    textarea.value = '';
-    updateParsedView();
-  });
-
-  // Sample button
-  modal.querySelector('#cs-batch-links-sample-btn')?.addEventListener('click', () => {
-    textarea.value = `# Демонстрационный список узлов агентов
+  controllers.push(
+    pingBtnCtrl,
+    cs.ui.renderButton(modal.querySelector('#cs-batch-btn-select-all-host') as HTMLElement, {
+      label: 'Выбрать все',
+      variant: 'secondary',
+      size: 'xs',
+      onClick: () => {
+        parsedItems.forEach(i => i.selected = true);
+        renderTable();
+        updateSubmitState();
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-batch-btn-deselect-all-host') as HTMLElement, {
+      label: 'Снять',
+      variant: 'secondary',
+      size: 'xs',
+      onClick: () => {
+        parsedItems.forEach(i => i.selected = false);
+        renderTable();
+        updateSubmitState();
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-batch-links-paste-host') as HTMLElement, {
+      label: '📋 Вставить',
+      variant: 'secondary',
+      size: 'xs',
+      onClick: async () => {
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text) {
+            textareaCtrl.setValue(text);
+            updateParsedView();
+            showToast('Ссылки успешно вставлены из буфера обмена', 'success');
+          }
+        } catch (err) {
+          showToast('Не удалось получить доступ к буферу обмена. Вставьте вручную (Ctrl+V)', 'warning');
+        }
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-batch-links-clear-host') as HTMLElement, {
+      label: 'Очистить',
+      variant: 'secondary',
+      size: 'xs',
+      onClick: () => {
+        textareaCtrl.setValue('');
+        updateParsedView();
+      }
+    }),
+    cs.ui.renderButton(modal.querySelector('#cs-batch-links-sample-host') as HTMLElement, {
+      label: 'Пример',
+      variant: 'secondary',
+      size: 'xs',
+      onClick: () => {
+        textareaCtrl.setValue(`# Демонстрационный список узлов агентов
 cs-agent://cs_key_56643d5586e39415ec34721cfc1b31b6:JBSWY3DPEHPK3PXP@192.168.1.101:8085/?roots=/opt/projects,/var/www#prod-frontend-01
 cs-agent://cs_key_77743d5586e39415ec34721cfc1b31b7:KRSXG5CTMVRXEZLU@192.168.1.102:8085/?roots=/opt/projects,/var/log#prod-backend-01
-cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.103:9085/?roots=/data/db#prod-database-01`;
-    updateParsedView();
-  });
+cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.103:9085/?roots=/data/db#prod-database-01`);
+        updateParsedView();
+      }
+    })
+  );
 
   // Submit Batch Import
   async function runBatchImport() {
@@ -507,8 +524,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     progressSection.style.display = 'flex';
     logConsole.innerHTML = '';
 
-    const targetGroup = groupInput.value.trim() || 'Agents';
-    const targetTags = tagsInput.value
+    const targetGroup = groupCtrl.getValue().trim() || 'Agents';
+    const targetTags = tagsCtrl.getValue()
       .split(',')
       .map(t => t.trim())
       .filter(Boolean);
@@ -580,7 +597,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
 
     // Reload fleet store to update UI cards immediately
     try {
-      await (typeof (fleet as any).loadServers === 'function' ? (fleet as any).loadServers() : fleet.loadAndSyncServers());
+      await fleet.loadAndSyncServers();
     } catch (_) {}
 
     showToast(`Импортировано ${successCount} агентов в флот!`, successCount > 0 ? 'success' : 'error');

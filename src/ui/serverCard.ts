@@ -16,7 +16,7 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
   const isActive = s.id === store.getActiveServerId();
   card.className = `cs-fleet-card ${isActive ? 'active' : ''}`;
 
-  const ping = store.getPingData(s.id) as any;
+  const ping = store.getPingData(s.id);
   const dotClass = ping.status === 'offline' ? 'offline' : (ping.status === 'warn' ? 'warn' : 'online');
   const pingText = ping.ms !== null ? `${ping.ms} ms` : (ping.status === 'offline' ? 'оффлайн' : '—');
 

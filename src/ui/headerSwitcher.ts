@@ -1,3 +1,4 @@
+import { getCS } from '@config-studio/plugin-sdk';
 import { store } from '../state';
 import { ICONS, PLUGIN_ID } from '../constants';
 import { escapeHtml } from './domUtils';
@@ -12,23 +13,38 @@ import { openRawYAMLModal } from './rawYamlModal';
  * Registers the node switcher in Config Studio's top navigation bar.
  */
 
+interface HeaderContainer extends HTMLElement {
+  _csUnsub?: () => void;
+  _csCleanup?: () => void;
+}
+
 export function registerHeaderSwitcher(): void {
-  if (typeof window === 'undefined' || !window.ConfigStudio?.registerHeaderItem) {
+  const cs = getCS();
+  if (!cs?.registerHeaderItem) {
     return;
   }
 
-  window.ConfigStudio.registerHeaderItem({
+  cs.registerHeaderItem({
     id: 'fleet-universal-switcher',
     pluginId: PLUGIN_ID,
     order: 5,
     render: (container: HTMLElement) => {
-      (container as any)._csUnsub?.();
+      const hostEl = container as HeaderContainer;
+      hostEl._csUnsub?.();
+      hostEl._csCleanup?.();
       container.innerHTML = '';
       const wrap = document.createElement('div');
       wrap.className = 'cs-fleet-header-container';
 
       let isDropdownOpen = false;
       let activeRenderCardsFn: (() => void) | null = null;
+      const dropdownControllers: Array<{ destroy?: () => void }> = [];
+
+      const destroyDropdownControllers = () => {
+        while (dropdownControllers.length > 0) {
+          try { dropdownControllers.pop()?.destroy?.(); } catch (_) {}
+        }
+      };
 
       const triggerBtn = document.createElement('button');
       triggerBtn.className = 'cs-fleet-header-btn';
@@ -36,7 +52,7 @@ export function registerHeaderSwitcher(): void {
 
       function renderTrigger() {
         const active = store.getActiveServer();
-        const ping = store.getPingData(active.id) as any;
+        const ping = store.getPingData(active.id);
         const hasAgent = Boolean(active.connection?.agent?.enabled);
         const hasSSH = Boolean(active.connection?.ssh?.enabled || active.host);
 
@@ -73,6 +89,7 @@ export function registerHeaderSwitcher(): void {
       dropdown.style.display = 'none';
 
       function renderDropdown() {
+        destroyDropdownControllers();
         dropdown.innerHTML = '';
         const servers = store.getServers();
 
@@ -84,101 +101,70 @@ export function registerHeaderSwitcher(): void {
             <span>Флот серверов (servers.yaml)</span>
             <span class="cs-fleet-count-pill">${servers.length} узлов</span>
           </div>
-          <div style="display:flex;gap:6px;">
-            <button class="cs-fleet-add-btn" id="cs-fleet-add-node-btn">
-              ${ICONS.plus} <span>Узел</span>
-            </button>
-          </div>
+          <div id="cs-fleet-add-node-host" style="display:flex;gap:6px;"></div>
         `;
         dropdown.appendChild(header);
 
-        header.querySelector('#cs-fleet-add-node-btn')?.addEventListener('click', e => {
-          e.stopPropagation();
-          closeDropdown();
-          openEditModal(null);
-        });
+        const addNodeHost = header.querySelector('#cs-fleet-add-node-host') as HTMLElement | null;
+        if (addNodeHost && cs?.ui?.renderButton) {
+          addNodeHost.addEventListener('click', e => e.stopPropagation());
+          dropdownControllers.push(
+            cs.ui.renderButton(addNodeHost, {
+              label: 'Узел',
+              iconHtml: ICONS.plus,
+              variant: 'primary',
+              size: 'xs',
+              onClick: () => {
+                closeDropdown();
+                openEditModal(null);
+              }
+            })
+          );
+        }
 
-        // 2. Filter & Tags Bar (Core PillTabs Architecture)
+        // 2. Filter & Tags Bar (Core PillTabs + Search Input)
         const filterBar = document.createElement('div');
         filterBar.className = 'cs-fleet-filter-bar';
         filterBar.addEventListener('click', e => e.stopPropagation());
 
-        const searchInput = document.createElement('input');
-        searchInput.type = 'text';
-        searchInput.className = 'cs-fleet-search-input';
-        searchInput.placeholder = 'Поиск по имени, IP или #тегу...';
-        searchInput.value = store.getSearchQuery();
-        searchInput.addEventListener('input', e => {
-          store.setSearchQuery((e.target as HTMLInputElement).value);
-        });
-        filterBar.appendChild(searchInput);
+        const searchHost = document.createElement('div');
+        filterBar.appendChild(searchHost);
+        if (cs?.ui?.renderInput) {
+          dropdownControllers.push(
+            cs.ui.renderInput(searchHost, {
+              type: 'search',
+              value: store.getSearchQuery(),
+              placeholder: 'Поиск по имени, IP или #тегу...',
+              onChange: (val: string) => {
+                store.setSearchQuery(val);
+              }
+            })
+          );
+        }
 
         const distinctTags = store.getDistinctTags();
         if (store.getActiveTagFilter() !== 'all' && !distinctTags.includes(store.getActiveTagFilter())) {
           store.setActiveTagFilter('all');
         }
 
-        const pillTrack = document.createElement('div');
-        pillTrack.className = 'cs-fleet-pill-track';
-        pillTrack.setAttribute('role', 'tablist');
-
-        // Horizontal mouse wheel scrolling for the track
-        pillTrack.addEventListener(
-          'wheel',
-          e => {
-            if (e.deltaY !== 0 && e.deltaX === 0) {
-              e.preventDefault();
-              pillTrack.scrollLeft += e.deltaY;
-            }
-          },
-          { passive: false }
-        );
-
-        const tabsMap = new Map<string, HTMLButtonElement>();
-
-        function createPillTab(id: string, label: string, count: number) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.role = 'tab';
-          const isSel = store.getActiveTagFilter() === id;
-          btn.className = `cs-fleet-pill-tab ${isSel ? 'active' : ''}`;
-          btn.setAttribute('aria-selected', isSel ? 'true' : 'false');
-          btn.innerHTML = `
-            <span>${escapeHtml(label)}</span>
-            <span class="cs-fleet-pill-badge">${count}</span>
-          `;
-          btn.addEventListener('click', e => {
-            e.stopPropagation();
-            if (store.getActiveTagFilter() === id) return;
-            store.setActiveTagFilter(id);
-            tabsMap.forEach((tabBtn, tabId) => {
-              const active = tabId === store.getActiveTagFilter();
-              tabBtn.classList.toggle('active', active);
-              tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
-            });
-            renderCards();
-        activeRenderCardsFn = renderCards;
-          });
-          tabsMap.set(id, btn);
-          return btn;
-        }
-
-        // 'All' tab
-        pillTrack.appendChild(createPillTab('all', 'Все', servers.length));
-
-        // Distinct tag tabs
-        distinctTags.forEach(tag => {
-          const count = servers.filter(s => (s.tags || []).includes(tag)).length;
-          pillTrack.appendChild(createPillTab(tag, `#${tag}`, count));
-        });
-
-        filterBar.appendChild(pillTrack);
+        const tabsHost = document.createElement('div');
+        filterBar.appendChild(tabsHost);
         dropdown.appendChild(filterBar);
 
-        // 3. Servers List Container
-        const listContainer = document.createElement('div');
+        // 3. Servers List Container (Core ScrollArea)
+        const listWrap = document.createElement('div');
+        dropdown.appendChild(listWrap);
+
+        let listContainer: HTMLElement = listWrap;
+        if (cs?.ui?.renderScrollArea) {
+          const listScrollCtrl = cs.ui.renderScrollArea(listWrap, {
+            orientation: 'vertical',
+            maxHeight: '380px'
+          });
+          dropdownControllers.push(listScrollCtrl);
+          listContainer = listScrollCtrl.contentEl;
+        }
         listContainer.className = 'cs-fleet-list';
-        dropdown.appendChild(listContainer);
 
         function renderCards() {
           listContainer.innerHTML = '';
@@ -197,6 +183,30 @@ export function registerHeaderSwitcher(): void {
           });
         }
 
+        if (cs?.ui?.renderPillTabs) {
+          const tabItems = [
+            { id: 'all', label: 'Все', badge: servers.length },
+            ...distinctTags.map(tag => ({
+              id: tag,
+              label: `#${tag}`,
+              badge: servers.filter(s => (s.tags || []).includes(tag)).length
+            }))
+          ];
+          dropdownControllers.push(
+            cs.ui.renderPillTabs(tabsHost, {
+              items: tabItems,
+              activeId: store.getActiveTagFilter(),
+              variant: 'filters',
+              size: 'sm',
+              onChange: (id: string) => {
+                if (store.getActiveTagFilter() === id) return;
+                store.setActiveTagFilter(id);
+                renderCards();
+              }
+            })
+          );
+        }
+
         renderCards();
         activeRenderCardsFn = renderCards;
 
@@ -204,36 +214,61 @@ export function registerHeaderSwitcher(): void {
         const footer = document.createElement('div');
         footer.className = 'cs-fleet-dropdown-footer';
         footer.innerHTML = `
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="cs-fleet-yaml-link" id="cs-fleet-dropdown-import-btn" style="background:none;border:none;cursor:pointer;color:var(--cs-srv-accent);display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:0;">
-              ${ICONS.link} <span>Импорт ссылок</span>
-            </button>
-            <button type="button" class="cs-fleet-yaml-link" id="cs-fleet-dropdown-batch-btn" style="background:none;border:none;cursor:pointer;color:inherit;opacity:0.85;display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:0;">
-              ${ICONS.agent} <span>Массовая уст.</span>
-            </button>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div id="cs-fleet-dropdown-import-host"></div>
+            <div id="cs-fleet-dropdown-batch-host"></div>
           </div>
-          <button type="button" class="cs-fleet-yaml-link" id="cs-fleet-dropdown-raw-yaml-btn" style="background:none;border:none;cursor:pointer;color:inherit;font-size:inherit;padding:0;display:inline-flex;align-items:center;gap:4px;">
-            <span>servers.yaml</span> ${ICONS.arrowRight}
-          </button>
+          <div id="cs-fleet-dropdown-raw-yaml-host"></div>
         `;
+        footer.addEventListener('click', e => e.stopPropagation());
 
-        footer.querySelector('#cs-fleet-dropdown-import-btn')?.addEventListener('click', e => {
-          e.stopPropagation();
-          closeDropdown();
-          openBatchImportLinksModal();
-        });
+        const importHost = footer.querySelector('#cs-fleet-dropdown-import-host') as HTMLElement | null;
+        const batchHost = footer.querySelector('#cs-fleet-dropdown-batch-host') as HTMLElement | null;
+        const yamlHost = footer.querySelector('#cs-fleet-dropdown-raw-yaml-host') as HTMLElement | null;
 
-        footer.querySelector('#cs-fleet-dropdown-batch-btn')?.addEventListener('click', e => {
-          e.stopPropagation();
-          closeDropdown();
-          openBatchInstallModal();
-        });
-
-        footer.querySelector('#cs-fleet-dropdown-raw-yaml-btn')?.addEventListener('click', e => {
-          e.stopPropagation();
-          closeDropdown();
-          openRawYAMLModal();
-        });
+        if (cs?.ui?.renderButton) {
+          if (importHost) {
+            dropdownControllers.push(
+              cs.ui.renderButton(importHost, {
+                label: 'Импорт ссылок',
+                iconHtml: ICONS.link,
+                variant: 'ghost',
+                size: 'xs',
+                onClick: () => {
+                  closeDropdown();
+                  openBatchImportLinksModal();
+                }
+              })
+            );
+          }
+          if (batchHost) {
+            dropdownControllers.push(
+              cs.ui.renderButton(batchHost, {
+                label: 'Массовая уст.',
+                iconHtml: ICONS.agent,
+                variant: 'ghost',
+                size: 'xs',
+                onClick: () => {
+                  closeDropdown();
+                  openBatchInstallModal();
+                }
+              })
+            );
+          }
+          if (yamlHost) {
+            dropdownControllers.push(
+              cs.ui.renderButton(yamlHost, {
+                label: 'servers.yaml →',
+                variant: 'ghost',
+                size: 'xs',
+                onClick: () => {
+                  closeDropdown();
+                  openRawYAMLModal();
+                }
+              })
+            );
+          }
+        }
 
         dropdown.appendChild(footer);
       }
@@ -258,6 +293,7 @@ export function registerHeaderSwitcher(): void {
         wrap.classList.remove('open');
         dropdown.style.display = 'none';
         document.removeEventListener('click', handleClickOutside);
+        destroyDropdownControllers();
       }
 
       function handleClickOutside(e: MouseEvent) {
@@ -271,8 +307,13 @@ export function registerHeaderSwitcher(): void {
       wrap.appendChild(dropdown);
       container.appendChild(wrap);
 
+      hostEl._csCleanup = () => {
+        document.removeEventListener('click', handleClickOutside);
+        destroyDropdownControllers();
+      };
+
       // Subscribe to reactive store changes (with cleanup)
-      (container as any)._csUnsub = store.subscribe(() => {
+      hostEl._csUnsub = store.subscribe(() => {
         renderTrigger();
         if (isDropdownOpen && activeRenderCardsFn) {
           activeRenderCardsFn();

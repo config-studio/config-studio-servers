@@ -1,14 +1,18 @@
 {
   "name": "config-studio-servers",
-  "version": "1.6.7",
+  "version": "1.6.8",
   "description": "Централизованное управление серверами, servers.yaml, нативный SSH/SFTP, массовая параллельная установка агентов и отправка файлов",
   "author": "Config Studio Team",
   "license": "MIT",
   "scripts": {
     "build": "node build.js",
     "pack": "node pack.js",
+    "typecheck": "tsc --noEmit",
     "test": "node --test dist/test/*.test.js",
     "test:ts": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@config-studio/plugin-sdk": "github:config-studio/config-studio-plugin-docs#v2.3.19"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

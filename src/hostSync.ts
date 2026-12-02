@@ -1,3 +1,4 @@
+import { getCS, type SSHHost } from '@config-studio/plugin-sdk';
 import { ServerNode, CoreHost, VaultSecret } from './types';
 
 /**
@@ -19,22 +20,23 @@ export function syncSSHHost(server: ServerNode): CoreHost | null {
     return null;
   }
 
-  const hostObj: CoreHost = {
+  const hostObj: CoreHost & { port: number; user: string; name: string; host: string; authType: SSHHost['authType'] } = {
     id: server.id,
     name: server.name || server.id,
     host: sshCfg.host,
     port: sshCfg.port || 22,
     user: sshCfg.user || 'root',
     identityId: sshCfg.identity || '',
-    authType: sshCfg.identity ? 'vault' : 'none',
+    authType: sshCfg.identity ? 'vault' : 'private_key',
     createdAt: new Date().toISOString()
   };
 
-  if (typeof window !== 'undefined' && window.ConfigStudio?.ssh && typeof window.ConfigStudio.ssh.save === 'function') {
+  const cs = getCS();
+  if (cs?.ssh && typeof cs.ssh.save === 'function') {
     try {
-      window.ConfigStudio.ssh.save(hostObj);
-      if (typeof window.ConfigStudio.ssh.setLastActiveHostId === 'function') {
-        window.ConfigStudio.ssh.setLastActiveHostId(hostObj.id);
+      cs.ssh.save(hostObj);
+      if (typeof cs.ssh.setLastActiveHostId === 'function') {
+        cs.ssh.setLastActiveHostId(hostObj.id);
       }
     } catch (err) {
       console.warn('[syncSSHHost error]', err);
@@ -53,11 +55,12 @@ export function syncSSHHost(server: ServerNode): CoreHost | null {
 
 export async function fetchCoreHosts(): Promise<CoreHost[]> {
   let coreHosts: CoreHost[] = [];
+  const cs = getCS();
 
-  if (typeof window !== 'undefined' && window.ConfigStudio?.ssh) {
-    if (typeof window.ConfigStudio.ssh.fetchFromServer === 'function') {
+  if (cs?.ssh) {
+    if (typeof cs.ssh.fetchFromServer === 'function') {
       try {
-        const list = await window.ConfigStudio.ssh.fetchFromServer();
+        const list = await cs.ssh.fetchFromServer();
         if (Array.isArray(list) && list.length > 0) {
           return list;
         }
@@ -66,8 +69,8 @@ export async function fetchCoreHosts(): Promise<CoreHost[]> {
       }
     }
 
-    if (typeof window.ConfigStudio.ssh.list === 'function') {
-      const list = window.ConfigStudio.ssh.list();
+    if (typeof cs.ssh.list === 'function') {
+      const list = cs.ssh.list();
       if (Array.isArray(list) && list.length > 0) {
         return list;
       }
@@ -91,10 +94,11 @@ export async function fetchCoreHosts(): Promise<CoreHost[]> {
 
 export async function fetchVaultSecrets(): Promise<VaultSecret[]> {
   let vaultSecrets: VaultSecret[] = [];
+  const cs = getCS();
 
-  if (typeof window !== 'undefined' && window.ConfigStudio?.secrets && typeof window.ConfigStudio.secrets.list === 'function') {
+  if (cs?.secrets && typeof cs.secrets.list === 'function') {
     try {
-      const list = await window.ConfigStudio.secrets.list();
+      const list = await cs.secrets.list();
       if (Array.isArray(list)) return list;
     } catch (err) {
       console.warn('[fetchVaultSecrets] Failed via bridge:', err);

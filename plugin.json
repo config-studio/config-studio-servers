@@ -1,7 +1,7 @@
 {
   "id": "servers",
   "name": "Servers & Fleet Manager",
-  "version": "1.6.7",
+  "version": "1.6.8",
   "description": "Централизованное управление серверами, servers.yaml, нативный SSH/SFTP, массовая параллельная установка агентов и отправка файлов",
   "author": "Config Studio Team",
   "icon": "server",
@@ -115,5 +115,5 @@
       "hooksCheck": "Health Check URL/Cmd"
     }
   },
-  "minAppVersion": "2.3.17"
+  "minAppVersion": "2.3.18"
 }

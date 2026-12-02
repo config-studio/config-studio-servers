@@ -90,6 +90,18 @@ jobs:
             fi
           fi
 
+      - name: Setup Node.js & Validate Build
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run TypeScript, Tests & Bundle Build
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm run test:ts
+          npm run build
+
       - name: Build cspkg Packaging CLI
         run: |
           git clone --depth 1 https://github.com/config-studio/config-studio.git /tmp/config-studio
