@@ -1,7 +1,7 @@
 {
   "id": "servers",
   "name": "Servers & Fleet Manager",
-  "version": "1.6.9",
+  "version": "1.6.10",
   "description": "Централизованное управление серверами, servers.yaml, нативный SSH/SFTP, массовая параллельная установка агентов и отправка файлов",
   "author": "Config Studio Team",
   "icon": "server",
@@ -20,16 +20,16 @@
     "fleet-manager"
   ],
   "agent": {
-    "version": "2.3.13",
+    "version": "2.3.18",
     "commit": "5921740",
     "binaries": {
       "linux-amd64": {
         "path": "agents/config-studio-agent-linux-amd64",
-        "sha256": "0895b2fbb77a3a16eba8cf5701aa533c9dbfd662264a52777f6072d655679a2c"
+        "sha256": "3dc5f3738d3d216e57b6cab40fbb52a5cb69e850515ec3a89f31f7aa3e107d6b"
       },
       "linux-arm64": {
         "path": "agents/config-studio-agent-linux-arm64",
-        "sha256": "6b4b5cfd6ddb186370b1565f7dbb6ca0d5d2044c5f9b91c6f8ea9b1ed51f2197"
+        "sha256": "dc7b5b36397b5117ae41c0e5c8b347d19c441d3663e9f3d551c870dd655d0e43"
       }
     }
   },
