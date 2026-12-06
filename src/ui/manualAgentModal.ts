@@ -3,7 +3,7 @@ import { ServerNode } from '../types';
 import { fleet } from '../fleet';
 import { ICONS, DEFAULT_AGENT_PORT } from '../constants';
 import { escapeHtml, showToast } from './domUtils';
-import { saveVaultSecret, getVaultSecret, saveServer } from '../api';
+import { probeAgentEndpoint, saveVaultSecret, getVaultSecret, saveServer } from '../api';
 import { openBatchImportLinksModal } from './batchImportLinksModal';
 import {
   cleanBase32,
@@ -384,36 +384,23 @@ export async function openManualAgentModal(
       const testPath = tokenHeader ? '/api/status' : '/health';
       const testUrl = `${isHttps ? 'https' : 'http'}://${host}:${port}${testPath}`;
 
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3500);
-
       const headers: Record<string, string> = {};
       if (tokenHeader) headers['Authorization'] = tokenHeader;
 
-      const res = await fetch(testUrl, {
-        method: 'GET',
-        headers,
-        signal: ctrl.signal
-      }).catch(err => {
-        throw new Error(err.name === 'AbortError' ? 'Превышен таймаут ответа (3.5с)' : err.message);
-      });
-      clearTimeout(timer);
-
+      const probe = await probeAgentEndpoint(testUrl, headers, 3500);
       const ms = Math.round(performance.now() - start);
-      if (res.ok) {
+      if (probe.ok) {
         let authNote = 'Хост доступен.';
         if (tokenHeader) {
-          try {
-            const data = await res.json();
-            const level = data.accessLevel === 'read_write' ? 'Read/Write (TOTP подтвержден)' : (data.accessLevel || 'Подтверждено');
-            authNote = `Авторизация: ${level}.`;
-          } catch {
-            authNote = 'Авторизация подтверждена.';
-          }
+          const level =
+            probe.data?.accessLevel === 'read_write'
+              ? 'Read/Write (TOTP подтвержден)'
+              : probe.data?.accessLevel || 'Подтверждено';
+          authNote = `Авторизация: ${level}.`;
         }
-        testStatusEl.innerHTML = `<span style="color:#10b981;font-weight:600;">✓ Онлайн (${ms} ms)! Агент ответил HTTP ${res.status}. ${authNote}</span>`;
+        testStatusEl.innerHTML = `<span style="color:#10b981;font-weight:600;">✓ Онлайн (${ms} ms)! Агент ответил HTTP ${probe.status}. ${authNote}</span>`;
       } else {
-        testStatusEl.innerHTML = `<span style="color:#f59e0b;">⚠ Агент ответил HTTP ${res.status} (${res.statusText || 'Статус не 200'}). Проверьте API токен и TOTP секрет.</span>`;
+        testStatusEl.innerHTML = `<span style="color:#f59e0b;">⚠ Агент ответил HTTP ${probe.status}. Проверьте API токен и TOTP секрет.</span>`;
       }
     } catch (err: any) {
       testStatusEl.innerHTML = `<span style="color:#ef4444;">✕ Ошибка связи: ${escapeHtml(err.message)}</span>`;

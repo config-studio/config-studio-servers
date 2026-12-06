@@ -4,7 +4,7 @@ import { store } from '../state';
 import { ICONS } from '../constants';
 import { escapeHtml, showToast } from './domUtils';
 import { getAgentAuthToken } from '../crypto';
-import { apiFetch } from '../api';
+import { apiFetch, fetchLocalDirTree, fetchRemoteDirTree, writeRemoteAgentFile } from '../api';
 
 /**
  * Context Menu: Send File to Fleet Node Modal
@@ -194,26 +194,12 @@ export async function openSendToFleetModal(filename: string, fileContent: string
 
     try {
       if (selectedTargetId === 'localhost') {
-        const res = await fetch(`/api/fs/tree?path=${encodeURIComponent(dirPath)}`, {
-          headers: { 'X-ConfigStudio-Web': '1' }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          items = (data.items || []).filter((i: any) => i.isDir);
-        }
+        const data = await fetchLocalDirTree(dirPath);
+        items = (data.items || []).filter((i: any) => i.isDir);
       } else if (targetServer?.connection?.agent?.enabled && targetServer.connection.agent.url) {
         const token = await getAgentAuthToken(targetServer);
-        const res = await fetch(`/api/remote-proxy/api/fs/tree?path=${encodeURIComponent(dirPath)}`, {
-          headers: {
-            'X-ConfigStudio-Web': '1',
-            'X-Remote-Target': targetServer.connection.agent.url,
-            Authorization: `Bearer ${token}`
-          }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          items = (data.items || []).filter((i: any) => i.isDir);
-        }
+        const data = await fetchRemoteDirTree(targetServer.connection.agent.url, token, dirPath);
+        items = (data.items || []).filter((i: any) => i.isDir);
       }
     } catch (err) {
       console.warn('[loadFolderPicker error]', err);
@@ -297,20 +283,7 @@ export async function openSendToFleetModal(filename: string, fileContent: string
         } else if (targetServer?.connection?.agent?.enabled && targetServer.connection.agent.url) {
           const token = await getAgentAuthToken(targetServer);
           const fullPath = targetDir ? `${targetDir.replace(/\/+$/, '')}/${targetFilename}` : `/${targetFilename}`;
-          const res = await fetch(`/api/remote-proxy/api/fs/write`, {
-            method: 'POST',
-            headers: {
-              'X-ConfigStudio-Web': '1',
-              'X-Remote-Target': targetServer.connection.agent.url,
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ path: fullPath, content: fileContent })
-          });
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.error || `HTTP ${res.status}`);
-          }
+          await writeRemoteAgentFile(targetServer.connection.agent.url, token, fullPath, fileContent);
           if (typeof localStorage !== 'undefined') localStorage.setItem(`cs_last_dir_${targetServer.id}`, targetDir);
         } else if (targetServer?.connection?.ssh?.enabled || targetServer?.host) {
           const sshHost = targetServer.connection?.ssh?.host || targetServer.host || '';

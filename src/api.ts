@@ -1,4 +1,4 @@
-import { getCS, type SecretCategory, type SecretItem } from '@config-studio/plugin-sdk';
+import { getCS, requestJSON, requestText, type SecretCategory, type SecretItem } from '@config-studio/plugin-sdk';
 import { ServerNode } from './types';
 
 /**
@@ -6,24 +6,10 @@ import { ServerNode } from './types';
  */
 
 export async function apiFetch<T = any>(url: string, options: RequestInit = {}): Promise<T> {
-  const headers = Object.assign(
-    {
-      'X-ConfigStudio-Web': '1',
-      'Content-Type': 'application/json'
-    },
-    options.headers || {}
-  );
-
-  const res = await fetch(url, { ...options, headers });
-  if (!res.ok) {
-    let errMsg = res.statusText || `HTTP ${res.status}`;
-    try {
-      const j = await res.json();
-      if (j && j.error) errMsg = j.error;
-    } catch (_) {}
-    throw new Error(errMsg);
-  }
-  return res.json();
+  return requestJSON<T>(url, {
+    ...options,
+    headers: (options.headers as Record<string, string>) || undefined,
+  });
 }
 
 export async function fetchServers(): Promise<ServerNode[]> {
@@ -51,37 +37,133 @@ export async function pingServer(serverId: string): Promise<{ status: 'online' |
 }
 
 export async function fetchRawYaml(): Promise<string> {
-  const res = await fetch('/api/servers/raw', {
-    headers: { 'X-ConfigStudio-Web': '1' }
-  });
-  if (!res.ok) {
-    let errMsg = res.statusText || `HTTP ${res.status}`;
-    try {
-      const j = await res.json();
-      if (j && j.error) errMsg = j.error;
-    } catch (_) {}
-    throw new Error(errMsg);
-  }
-  return await res.text();
+  return requestText('/api/servers/raw');
 }
 
 export async function saveRawYaml(content: string): Promise<void> {
-  const res = await fetch('/api/servers/raw', {
+  await apiFetch('/api/servers/raw', {
     method: 'PUT',
-    headers: {
-      'X-ConfigStudio-Web': '1',
-      'Content-Type': 'application/json'
-    },
     body: JSON.stringify({ content })
   });
+}
+
+export async function probeAgentEndpoint(
+  url: string,
+  headers: Record<string, string> = {},
+  timeoutMs: number = 3500
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: 'GET', headers, signal: ctrl.signal });
+    let data: any = null;
+    try {
+      data = await res.json();
+    } catch {
+      // ignore non-json
+    }
+    return { ok: res.ok, status: res.status, data };
+  } catch (err: any) {
+    throw new Error(err?.name === 'AbortError' ? `Превышен таймаут ответа (${timeoutMs / 1000}с)` : err?.message || 'Network error');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function saveCoreSshHost(host: Record<string, any>): Promise<void> {
+  await apiFetch('/api/hosts', {
+    method: 'POST',
+    body: JSON.stringify(host),
+  });
+}
+
+export async function fetchLocalDirTree(dirPath: string): Promise<{ items: Array<{ name: string; isDir: boolean }> }> {
+  return apiFetch(`/api/fs/tree?path=${encodeURIComponent(dirPath)}`);
+}
+
+export async function fetchRemoteDirTree(
+  agentUrl: string,
+  token: string,
+  dirPath: string
+): Promise<{ items: Array<{ name: string; isDir: boolean }> }> {
+  return apiFetch(`/api/remote-proxy/api/fs/tree?path=${encodeURIComponent(dirPath)}`, {
+    headers: {
+      'X-Remote-Target': agentUrl,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+
+export async function writeRemoteAgentFile(
+  agentUrl: string,
+  token: string,
+  filePath: string,
+  content: string
+): Promise<void> {
+  await apiFetch('/api/remote-proxy/api/fs/write', {
+    method: 'POST',
+    headers: {
+      'X-Remote-Target': agentUrl,
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ path: filePath, content }),
+  });
+}
+
+export async function listRemoteTokens(agentUrl: string, token: string): Promise<{ tokens?: any[] }> {
+  return apiFetch('/api/remote-proxy/api/tokens', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Remote-Target': agentUrl,
+    },
+  });
+}
+
+export async function deleteRemoteToken(agentUrl: string, token: string, tokenId: string): Promise<void> {
+  await apiFetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tokenId)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Remote-Target': agentUrl,
+    },
+  });
+}
+
+export async function createRemoteToken(
+  agentUrl: string,
+  token: string,
+  payload: { id: string; description: string; topics: string[] }
+): Promise<void> {
+  await apiFetch('/api/remote-proxy/api/tokens', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Remote-Target': agentUrl,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function openBatchInstallStream(url: string, signal?: AbortSignal): Promise<Response> {
+  const res = await fetch(url, {
+    headers: {
+      'X-ConfigStudio-Web': '1',
+      Accept: 'text/event-stream',
+    },
+    signal,
+  });
   if (!res.ok) {
-    let errMsg = res.statusText || `HTTP ${res.status}`;
+    let msg = res.statusText;
     try {
       const j = await res.json();
-      if (j && j.error) errMsg = j.error;
-    } catch (_) {}
-    throw new Error(errMsg);
+      if (j && j.error) msg = j.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(`HTTP ${res.status}: ${msg}`);
   }
+  return res;
 }
 
 export async function installAgent(

@@ -5,6 +5,7 @@ import { fleet } from '../fleet';
 import { ICONS } from '../constants';
 import { escapeHtml, showToast } from './domUtils';
 import { openBatchImportLinksModal } from './batchImportLinksModal';
+import { openBatchInstallStream } from '../api';
 
 /**
  * Fleet Batch Provisioning Modal
@@ -579,21 +580,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     // Stream with X-ConfigStudio-Web header
     (async () => {
       try {
-        const streamRes = await fetch(url, {
-          headers: {
-            'X-ConfigStudio-Web': '1',
-            Accept: 'text/event-stream'
-          },
-          signal: batchAbortCtrl?.signal
-        });
-        if (!streamRes.ok) {
-          let msg = streamRes.statusText;
-          try {
-            const j = await streamRes.json();
-            if (j && j.error) msg = j.error;
-          } catch (_) {}
-          throw new Error(`HTTP ${streamRes.status}: ${msg}`);
-        }
+        const streamRes = await openBatchInstallStream(url, batchAbortCtrl?.signal);
         if (!streamRes.body) throw new Error('ReadableStream not available');
 
         const reader = streamRes.body.getReader();

@@ -5,7 +5,7 @@ import { fleet } from '../fleet';
 import { ICONS } from '../constants';
 import { escapeHtml, showToast } from './domUtils';
 import { fetchCoreHosts, fetchVaultSecrets } from '../hostSync';
-import { saveServer, deleteServer } from '../api';
+import { saveServer, deleteServer, saveCoreSshHost } from '../api';
 import { validateServerConfig } from '../yaml';
 import { openInstallAgentDialog } from './agentInstallModal';
 import { openManualAgentModal } from './manualAgentModal';
@@ -597,11 +597,7 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
           if (cs.ssh?.save) {
             await cs.ssh.save(newCoreHost);
           } else {
-            await fetch('/api/hosts', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-ConfigStudio-Web': '1' },
-              body: JSON.stringify(newCoreHost)
-            });
+            await saveCoreSshHost(newCoreHost);
           }
         } catch (e) {
           console.warn('[Fleet] Failed to sync manual host to core:', e);

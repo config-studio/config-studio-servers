@@ -34,11 +34,15 @@ var ConfigStudioServersPlugin = (() => {
     apiFetch: () => apiFetch,
     base32Decode: () => base32Decode,
     cleanBase32: () => cleanBase32,
+    createRemoteToken: () => createRemoteToken,
     createServerCard: () => createServerCard,
+    deleteRemoteToken: () => deleteRemoteToken,
     deleteServer: () => deleteServer,
     escapeHtml: () => escapeHtml,
     fetchCoreHosts: () => fetchCoreHosts,
+    fetchLocalDirTree: () => fetchLocalDirTree,
     fetchRawYaml: () => fetchRawYaml,
+    fetchRemoteDirTree: () => fetchRemoteDirTree,
     fetchServers: () => fetchServers,
     fetchVaultSecrets: () => fetchVaultSecrets,
     fleet: () => fleet,
@@ -52,7 +56,9 @@ var ConfigStudioServersPlugin = (() => {
     initServersPlugin: () => initServersPlugin,
     installAgent: () => installAgent,
     isValidBase32: () => isValidBase32,
+    listRemoteTokens: () => listRemoteTokens,
     openBatchInstallModal: () => openBatchInstallModal,
+    openBatchInstallStream: () => openBatchInstallStream,
     openEditModal: () => openEditModal,
     openInstallAgentDialog: () => openInstallAgentDialog,
     openManualAgentModal: () => openManualAgentModal,
@@ -62,16 +68,19 @@ var ConfigStudioServersPlugin = (() => {
     parseAgentConnectionLink: () => parseAgentConnectionLink,
     parseMultipleAgentConnectionLinks: () => parseMultipleAgentConnectionLinks,
     pingServer: () => pingServer,
+    probeAgentEndpoint: () => probeAgentEndpoint,
     registerHeaderSwitcher: () => registerHeaderSwitcher,
     registerSidebarPanel: () => registerSidebarPanel,
     sanitizeServerId: () => sanitizeServerId,
+    saveCoreSshHost: () => saveCoreSshHost,
     saveRawYaml: () => saveRawYaml,
     saveServer: () => saveServer,
     saveVaultSecret: () => saveVaultSecret,
     showToast: () => showToast,
     store: () => store,
     syncSSHHost: () => syncSSHHost,
-    validateServerConfig: () => validateServerConfig
+    validateServerConfig: () => validateServerConfig,
+    writeRemoteAgentFile: () => writeRemoteAgentFile
   });
 
   // node_modules/@config-studio/plugin-sdk/dist/index.mjs
@@ -83,6 +92,41 @@ var ConfigStudioServersPlugin = (() => {
   }
   function escapeHtml(value) {
     return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  async function requestJSON(url, options = {}) {
+    const headers = {
+      "X-ConfigStudio-Web": "1",
+      "Content-Type": "application/json",
+      ...options.headers || {}
+    };
+    const res = await fetch(url, { ...options, headers });
+    if (!res.ok) {
+      let errMsg = res.statusText || `HTTP ${res.status}`;
+      try {
+        const j = await res.json();
+        if (j && j.error) errMsg = j.error;
+      } catch {
+      }
+      throw new Error(errMsg);
+    }
+    return await res.json();
+  }
+  async function requestText(url, options = {}) {
+    const headers = {
+      "X-ConfigStudio-Web": "1",
+      ...options.headers || {}
+    };
+    const res = await fetch(url, { ...options, headers });
+    if (!res.ok) {
+      let errMsg = res.statusText || `HTTP ${res.status}`;
+      try {
+        const j = await res.json();
+        if (j && j.error) errMsg = j.error;
+      } catch {
+      }
+      throw new Error(errMsg);
+    }
+    return await res.text();
   }
 
   // src/state.ts
@@ -591,24 +635,10 @@ var ConfigStudioServersPlugin = (() => {
 
   // src/api.ts
   async function apiFetch(url, options = {}) {
-    const headers = Object.assign(
-      {
-        "X-ConfigStudio-Web": "1",
-        "Content-Type": "application/json"
-      },
-      options.headers || {}
-    );
-    const res = await fetch(url, { ...options, headers });
-    if (!res.ok) {
-      let errMsg = res.statusText || `HTTP ${res.status}`;
-      try {
-        const j = await res.json();
-        if (j && j.error) errMsg = j.error;
-      } catch (_) {
-      }
-      throw new Error(errMsg);
-    }
-    return res.json();
+    return requestJSON(url, {
+      ...options,
+      headers: options.headers || void 0
+    });
   }
   async function fetchServers() {
     const data = await apiFetch("/api/servers");
@@ -631,38 +661,104 @@ var ConfigStudioServersPlugin = (() => {
     });
   }
   async function fetchRawYaml() {
-    const res = await fetch("/api/servers/raw", {
-      headers: { "X-ConfigStudio-Web": "1" }
-    });
-    if (!res.ok) {
-      let errMsg = res.statusText || `HTTP ${res.status}`;
-      try {
-        const j = await res.json();
-        if (j && j.error) errMsg = j.error;
-      } catch (_) {
-      }
-      throw new Error(errMsg);
-    }
-    return await res.text();
+    return requestText("/api/servers/raw");
   }
   async function saveRawYaml(content) {
-    const res = await fetch("/api/servers/raw", {
+    await apiFetch("/api/servers/raw", {
       method: "PUT",
-      headers: {
-        "X-ConfigStudio-Web": "1",
-        "Content-Type": "application/json"
-      },
       body: JSON.stringify({ content })
     });
+  }
+  async function probeAgentEndpoint(url, headers = {}, timeoutMs = 3500) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { method: "GET", headers, signal: ctrl.signal });
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+      }
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      throw new Error(err?.name === "AbortError" ? `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u0430\u0439\u043C\u0430\u0443\u0442 \u043E\u0442\u0432\u0435\u0442\u0430 (${timeoutMs / 1e3}\u0441)` : err?.message || "Network error");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function saveCoreSshHost(host) {
+    await apiFetch("/api/hosts", {
+      method: "POST",
+      body: JSON.stringify(host)
+    });
+  }
+  async function fetchLocalDirTree(dirPath) {
+    return apiFetch(`/api/fs/tree?path=${encodeURIComponent(dirPath)}`);
+  }
+  async function fetchRemoteDirTree(agentUrl, token, dirPath) {
+    return apiFetch(`/api/remote-proxy/api/fs/tree?path=${encodeURIComponent(dirPath)}`, {
+      headers: {
+        "X-Remote-Target": agentUrl,
+        Authorization: `Bearer ${token}`
+      }
+    });
+  }
+  async function writeRemoteAgentFile(agentUrl, token, filePath, content) {
+    await apiFetch("/api/remote-proxy/api/fs/write", {
+      method: "POST",
+      headers: {
+        "X-Remote-Target": agentUrl,
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ path: filePath, content })
+    });
+  }
+  async function listRemoteTokens(agentUrl, token) {
+    return apiFetch("/api/remote-proxy/api/tokens", {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-Remote-Target": agentUrl
+      }
+    });
+  }
+  async function deleteRemoteToken(agentUrl, token, tokenId) {
+    await apiFetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tokenId)}`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-Remote-Target": agentUrl
+      }
+    });
+  }
+  async function createRemoteToken(agentUrl, token, payload) {
+    await apiFetch("/api/remote-proxy/api/tokens", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-Remote-Target": agentUrl
+      },
+      body: JSON.stringify(payload)
+    });
+  }
+  async function openBatchInstallStream(url, signal) {
+    const res = await fetch(url, {
+      headers: {
+        "X-ConfigStudio-Web": "1",
+        Accept: "text/event-stream"
+      },
+      signal
+    });
     if (!res.ok) {
-      let errMsg = res.statusText || `HTTP ${res.status}`;
+      let msg = res.statusText;
       try {
         const j = await res.json();
-        if (j && j.error) errMsg = j.error;
-      } catch (_) {
+        if (j && j.error) msg = j.error;
+      } catch {
       }
-      throw new Error(errMsg);
+      throw new Error(`HTTP ${res.status}: ${msg}`);
     }
+    return res;
   }
   async function installAgent(serverId, payload) {
     return await apiFetch(`/api/servers/install-agent/${encodeURIComponent(serverId)}`, {
@@ -1099,29 +1195,15 @@ var ConfigStudioServersPlugin = (() => {
       const start = performance.now();
       try {
         const otp = await generateTOTPWebCrypto(item.secret);
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 3500);
         const testUrl = `${item.tls ? "https" : "http"}://${item.host}:${item.port}/api/status`;
-        const res = await fetch(testUrl, {
-          method: "GET",
-          headers: { "Authorization": `Bearer ${item.keyId}:${otp}` },
-          signal: ctrl.signal
-        }).catch((err) => {
-          throw new Error(err.name === "AbortError" ? "\u0422\u0430\u0439\u043C\u0430\u0443\u0442 (3.5\u0441)" : err.message);
-        });
-        clearTimeout(timer);
+        const probe = await probeAgentEndpoint(testUrl, { Authorization: `Bearer ${item.keyId}:${otp}` }, 3500);
         const ms = Math.round(performance.now() - start);
-        if (res.ok) {
-          let level = "Read/Write";
-          try {
-            const d = await res.json();
-            if (d.accessLevel) level = d.accessLevel;
-          } catch (_) {
-          }
+        if (probe.ok) {
+          const level = probe.data?.accessLevel || "Read/Write";
           item.pingStatus = `\u2713 \u041E\u043D\u043B\u0430\u0439\u043D (${ms}ms) [${level}]`;
           item.pingColor = "#10b981";
         } else {
-          item.pingStatus = `\u26A0 HTTP ${res.status}`;
+          item.pingStatus = `\u26A0 HTTP ${probe.status}`;
           item.pingColor = "#f59e0b";
         }
       } catch (err) {
@@ -1649,33 +1731,19 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         const tokenHeader = otp ? `Bearer ${keyId}:${otp}` : keyId ? `Bearer ${keyId}` : "";
         const testPath = tokenHeader ? "/api/status" : "/health";
         const testUrl = `${isHttps ? "https" : "http"}://${host}:${port}${testPath}`;
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 3500);
         const headers = {};
         if (tokenHeader) headers["Authorization"] = tokenHeader;
-        const res = await fetch(testUrl, {
-          method: "GET",
-          headers,
-          signal: ctrl.signal
-        }).catch((err) => {
-          throw new Error(err.name === "AbortError" ? "\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u0430\u0439\u043C\u0430\u0443\u0442 \u043E\u0442\u0432\u0435\u0442\u0430 (3.5\u0441)" : err.message);
-        });
-        clearTimeout(timer);
+        const probe = await probeAgentEndpoint(testUrl, headers, 3500);
         const ms = Math.round(performance.now() - start);
-        if (res.ok) {
+        if (probe.ok) {
           let authNote = "\u0425\u043E\u0441\u0442 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D.";
           if (tokenHeader) {
-            try {
-              const data = await res.json();
-              const level = data.accessLevel === "read_write" ? "Read/Write (TOTP \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D)" : data.accessLevel || "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E";
-              authNote = `\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F: ${level}.`;
-            } catch {
-              authNote = "\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0430.";
-            }
+            const level = probe.data?.accessLevel === "read_write" ? "Read/Write (TOTP \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D)" : probe.data?.accessLevel || "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u043E";
+            authNote = `\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F: ${level}.`;
           }
-          testStatusEl.innerHTML = `<span style="color:#10b981;font-weight:600;">\u2713 \u041E\u043D\u043B\u0430\u0439\u043D (${ms} ms)! \u0410\u0433\u0435\u043D\u0442 \u043E\u0442\u0432\u0435\u0442\u0438\u043B HTTP ${res.status}. ${authNote}</span>`;
+          testStatusEl.innerHTML = `<span style="color:#10b981;font-weight:600;">\u2713 \u041E\u043D\u043B\u0430\u0439\u043D (${ms} ms)! \u0410\u0433\u0435\u043D\u0442 \u043E\u0442\u0432\u0435\u0442\u0438\u043B HTTP ${probe.status}. ${authNote}</span>`;
         } else {
-          testStatusEl.innerHTML = `<span style="color:#f59e0b;">\u26A0 \u0410\u0433\u0435\u043D\u0442 \u043E\u0442\u0432\u0435\u0442\u0438\u043B HTTP ${res.status} (${res.statusText || "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u0435 200"}). \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 API \u0442\u043E\u043A\u0435\u043D \u0438 TOTP \u0441\u0435\u043A\u0440\u0435\u0442.</span>`;
+          testStatusEl.innerHTML = `<span style="color:#f59e0b;">\u26A0 \u0410\u0433\u0435\u043D\u0442 \u043E\u0442\u0432\u0435\u0442\u0438\u043B HTTP ${probe.status}. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 API \u0442\u043E\u043A\u0435\u043D \u0438 TOTP \u0441\u0435\u043A\u0440\u0435\u0442.</span>`;
         }
       } catch (err) {
         testStatusEl.innerHTML = `<span style="color:#ef4444;">\u2715 \u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u0432\u044F\u0437\u0438: ${escapeHtml(err.message)}</span>`;
@@ -2784,11 +2852,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
                 if (cs.ssh?.save) {
                   await cs.ssh.save(newCoreHost);
                 } else {
-                  await fetch("/api/hosts", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "X-ConfigStudio-Web": "1" },
-                    body: JSON.stringify(newCoreHost)
-                  });
+                  await saveCoreSshHost(newCoreHost);
                 }
               } catch (e) {
                 console.warn("[Fleet] Failed to sync manual host to core:", e);
@@ -3540,22 +3604,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       }
       (async () => {
         try {
-          const streamRes = await fetch(url, {
-            headers: {
-              "X-ConfigStudio-Web": "1",
-              Accept: "text/event-stream"
-            },
-            signal: batchAbortCtrl?.signal
-          });
-          if (!streamRes.ok) {
-            let msg = streamRes.statusText;
-            try {
-              const j = await streamRes.json();
-              if (j && j.error) msg = j.error;
-            } catch (_) {
-            }
-            throw new Error(`HTTP ${streamRes.status}: ${msg}`);
-          }
+          const streamRes = await openBatchInstallStream(url, batchAbortCtrl?.signal);
           if (!streamRes.body) throw new Error("ReadableStream not available");
           const reader = streamRes.body.getReader();
           const decoder = new TextDecoder();
@@ -4227,26 +4276,12 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       let items = [];
       try {
         if (selectedTargetId === "localhost") {
-          const res = await fetch(`/api/fs/tree?path=${encodeURIComponent(dirPath)}`, {
-            headers: { "X-ConfigStudio-Web": "1" }
-          });
-          if (res.ok) {
-            const data = await res.json();
-            items = (data.items || []).filter((i) => i.isDir);
-          }
+          const data = await fetchLocalDirTree(dirPath);
+          items = (data.items || []).filter((i) => i.isDir);
         } else if (targetServer?.connection?.agent?.enabled && targetServer.connection.agent.url) {
           const token = await getAgentAuthToken(targetServer);
-          const res = await fetch(`/api/remote-proxy/api/fs/tree?path=${encodeURIComponent(dirPath)}`, {
-            headers: {
-              "X-ConfigStudio-Web": "1",
-              "X-Remote-Target": targetServer.connection.agent.url,
-              Authorization: `Bearer ${token}`
-            }
-          });
-          if (res.ok) {
-            const data = await res.json();
-            items = (data.items || []).filter((i) => i.isDir);
-          }
+          const data = await fetchRemoteDirTree(targetServer.connection.agent.url, token, dirPath);
+          items = (data.items || []).filter((i) => i.isDir);
         }
       } catch (err) {
         console.warn("[loadFolderPicker error]", err);
@@ -4323,20 +4358,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           } else if (targetServer?.connection?.agent?.enabled && targetServer.connection.agent.url) {
             const token = await getAgentAuthToken(targetServer);
             const fullPath = targetDir ? `${targetDir.replace(/\/+$/, "")}/${targetFilename}` : `/${targetFilename}`;
-            const res = await fetch(`/api/remote-proxy/api/fs/write`, {
-              method: "POST",
-              headers: {
-                "X-ConfigStudio-Web": "1",
-                "X-Remote-Target": targetServer.connection.agent.url,
-                Authorization: `Bearer ${token}`,
-                "Content-Type": "application/json"
-              },
-              body: JSON.stringify({ path: fullPath, content: fileContent })
-            });
-            if (!res.ok) {
-              const errData = await res.json().catch(() => ({}));
-              throw new Error(errData.error || `HTTP ${res.status}`);
-            }
+            await writeRemoteAgentFile(targetServer.connection.agent.url, token, fullPath, fileContent);
             if (typeof localStorage !== "undefined") localStorage.setItem(`cs_last_dir_${targetServer.id}`, targetDir);
           } else if (targetServer?.connection?.ssh?.enabled || targetServer?.host) {
             const sshHost = targetServer.connection?.ssh?.host || targetServer.host || "";
@@ -4476,21 +4498,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       tokensListCtrl.update({ loading: true, emptyTitle: "\u041D\u0435\u0442 \u0441\u043E\u0437\u0434\u0430\u043D\u043D\u044B\u0445 \u0442\u043E\u043A\u0435\u043D\u043E\u0432 \u043C\u043E\u043D\u0438\u0442\u043E\u0440\u0438\u043D\u0433\u0430" });
       try {
         const token = await getAgentAuthToken(server);
-        const res = await fetch(`/api/remote-proxy/api/tokens`, {
-          method: "GET",
-          headers: {
-            "X-ConfigStudio-Web": "1",
-            Authorization: `Bearer ${token}`,
-            "X-Remote-Target": agentUrl
-          }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          renderTokens(data.tokens || []);
-        } else {
-          errorText = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0442\u043E\u043A\u0435\u043D\u044B: HTTP ${res.status}`;
-          tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
-        }
+        const data = await listRemoteTokens(agentUrl, token);
+        renderTokens(data.tokens || []);
       } catch (e) {
         errorText = `\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u0432\u044F\u0437\u0438: ${e.message}`;
         tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
@@ -4538,14 +4547,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
                 });
                 if (!confirmed) return;
                 const token = await getAgentAuthToken(server);
-                await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
-                  method: "DELETE",
-                  headers: {
-                    "X-ConfigStudio-Web": "1",
-                    Authorization: `Bearer ${token}`,
-                    "X-Remote-Target": agentUrl
-                  }
-                });
+                await deleteRemoteToken(agentUrl, token, tok.id);
                 loadTokens();
               }
             }
@@ -4570,24 +4572,11 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           if (healthChecked) topics.push("health");
           try {
             const token = await getAgentAuthToken(server);
-            const res = await fetch(`/api/remote-proxy/api/tokens`, {
-              method: "POST",
-              headers: {
-                "X-ConfigStudio-Web": "1",
-                Authorization: `Bearer ${token}`,
-                "X-Remote-Target": agentUrl,
-                "Content-Type": "application/json"
-              },
-              body: JSON.stringify({ id, description: desc, topics })
-            });
-            if (res.ok) {
-              showToast(`\u0422\u043E\u043A\u0435\u043D ${id} \u0441\u043E\u0437\u0434\u0430\u043D!`, "success");
-              idCtrl.setValue("");
-              descCtrl.setValue("");
-              loadTokens();
-            } else {
-              showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u0442\u043E\u043A\u0435\u043D\u0430: HTTP ${res.status}`, "error");
-            }
+            await createRemoteToken(agentUrl, token, { id, description: desc, topics });
+            showToast(`\u0422\u043E\u043A\u0435\u043D ${id} \u0441\u043E\u0437\u0434\u0430\u043D!`, "success");
+            idCtrl.setValue("");
+            descCtrl.setValue("");
+            loadTokens();
           } catch (e) {
             showToast(`\u041E\u0448\u0438\u0431\u043A\u0430: ${e.message}`, "error");
           }

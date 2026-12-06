@@ -9,7 +9,7 @@ import {
   ParsedBatchAgentLink,
   generateTOTPWebCrypto
 } from '../crypto';
-import { saveServer, saveVaultSecret } from '../api';
+import { probeAgentEndpoint, saveServer, saveVaultSecret } from '../api';
 
 /**
  * Batch Agent Link Import Modal
@@ -396,30 +396,15 @@ export function openBatchImportLinksModal(): void {
     const start = performance.now();
     try {
       const otp = await generateTOTPWebCrypto(item.secret);
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3500);
       const testUrl = `${item.tls ? 'https' : 'http'}://${item.host}:${item.port}/api/status`;
-
-      const res = await fetch(testUrl, {
-        method: 'GET',
-        headers: { 'Authorization': `Bearer ${item.keyId}:${otp}` },
-        signal: ctrl.signal
-      }).catch(err => {
-        throw new Error(err.name === 'AbortError' ? 'Таймаут (3.5с)' : err.message);
-      });
-      clearTimeout(timer);
-
+      const probe = await probeAgentEndpoint(testUrl, { Authorization: `Bearer ${item.keyId}:${otp}` }, 3500);
       const ms = Math.round(performance.now() - start);
-      if (res.ok) {
-        let level = 'Read/Write';
-        try {
-          const d = await res.json();
-          if (d.accessLevel) level = d.accessLevel;
-        } catch (_) {}
+      if (probe.ok) {
+        const level = probe.data?.accessLevel || 'Read/Write';
         item.pingStatus = `✓ Онлайн (${ms}ms) [${level}]`;
         item.pingColor = '#10b981';
       } else {
-        item.pingStatus = `⚠ HTTP ${res.status}`;
+        item.pingStatus = `⚠ HTTP ${probe.status}`;
         item.pingColor = '#f59e0b';
       }
     } catch (err: any) {

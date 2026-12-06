@@ -2,6 +2,7 @@ import { getCS } from '@config-studio/plugin-sdk';
 import { ServerNode } from '../types';
 import { escapeHtml, showToast } from './domUtils';
 import { getAgentAuthToken } from '../crypto';
+import { createRemoteToken, deleteRemoteToken, listRemoteTokens } from '../api';
 
 /**
  * Scoped Monitoring Tokens Dialog
@@ -113,22 +114,8 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
     tokensListCtrl.update({ loading: true, emptyTitle: 'Нет созданных токенов мониторинга' });
     try {
       const token = await getAgentAuthToken(server);
-      const res = await fetch(`/api/remote-proxy/api/tokens`, {
-        method: 'GET',
-        headers: {
-          'X-ConfigStudio-Web': '1',
-          Authorization: `Bearer ${token}`,
-          'X-Remote-Target': agentUrl
-        }
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        renderTokens(data.tokens || []);
-      } else {
-        errorText = `Не удалось загрузить токены: HTTP ${res.status}`;
-        tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
-      }
+      const data = await listRemoteTokens(agentUrl, token);
+      renderTokens(data.tokens || []);
     } catch (e: any) {
       errorText = `Ошибка связи: ${e.message}`;
       tokensListCtrl.update({ loading: false, items: [], emptyTitle: errorText });
@@ -179,14 +166,7 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
               });
               if (!confirmed) return;
               const token = await getAgentAuthToken(server);
-              await fetch(`/api/remote-proxy/api/tokens/${encodeURIComponent(tok.id)}`, {
-                method: 'DELETE',
-                headers: {
-                  'X-ConfigStudio-Web': '1',
-                  Authorization: `Bearer ${token}`,
-                  'X-Remote-Target': agentUrl
-                }
-              });
+              await deleteRemoteToken(agentUrl, token, tok.id);
               loadTokens();
             }
           }
@@ -214,24 +194,11 @@ export async function openTokensModal(server: ServerNode): Promise<void> {
 
         try {
           const token = await getAgentAuthToken(server);
-          const res = await fetch(`/api/remote-proxy/api/tokens`, {
-            method: 'POST',
-            headers: {
-              'X-ConfigStudio-Web': '1',
-              Authorization: `Bearer ${token}`,
-              'X-Remote-Target': agentUrl,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ id, description: desc, topics })
-          });
-          if (res.ok) {
-            showToast(`Токен ${id} создан!`, 'success');
-            idCtrl.setValue('');
-            descCtrl.setValue('');
-            loadTokens();
-          } else {
-            showToast(`Ошибка создания токена: HTTP ${res.status}`, 'error');
-          }
+          await createRemoteToken(agentUrl, token, { id, description: desc, topics });
+          showToast(`Токен ${id} создан!`, 'success');
+          idCtrl.setValue('');
+          descCtrl.setValue('');
+          loadTokens();
         } catch (e: any) {
           showToast(`Ошибка: ${e.message}`, 'error');
         }

@@ -12,7 +12,7 @@
     "test:ts": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@config-studio/plugin-sdk": "github:config-studio/config-studio-plugin-docs#v2.3.19"
+    "@config-studio/plugin-sdk": "github:config-studio/config-studio-plugin-docs#v2.4.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
