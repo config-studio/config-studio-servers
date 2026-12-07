@@ -63,4 +63,33 @@ describe('FleetStore State Management', () => {
     ]);
     assert.equal(store.getActiveTagFilter(), 'all');
   });
+
+  it('should reuse existing core SSH host with original id without calling save', () => {
+    const savedCalls: any[] = [];
+    let lastActiveId = '';
+    const prevCS = (globalThis as any).ConfigStudio;
+    (globalThis as any).ConfigStudio = {
+      ssh: {
+        list: () => [
+          { id: 'core-host-123', name: 'Core Prod', host: '10.0.0.55', port: 22, user: 'root' }
+        ],
+        save: (h: any) => savedCalls.push(h),
+        setLastActiveHostId: (id: string) => { lastActiveId = id; }
+      }
+    };
+    try {
+      const res = syncSSHHost({
+        id: 'plugin-node-id',
+        name: 'Plugin Node',
+        connection: { ssh: { host: '10.0.0.55', port: 22, user: 'root' } }
+      });
+      assert.ok(res);
+      assert.equal(res.id, 'core-host-123');
+      assert.equal(savedCalls.length, 0);
+      assert.equal(lastActiveId, 'core-host-123');
+    } finally {
+      if (prevCS === undefined) delete (globalThis as any).ConfigStudio;
+      else (globalThis as any).ConfigStudio = prevCS;
+    }
+  });
 });

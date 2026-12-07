@@ -13,6 +13,33 @@ export function syncSSHHost(server: ServerNode): CoreHost | null {
     identity: server.identity || ''
   } : null);
 
+  const cs = getCS();
+  if (cs?.ssh && typeof cs.ssh.list === 'function') {
+    const existingHosts = (cs.ssh.list() || []) as CoreHost[];
+    const targetHostNorm = (sshCfg?.host || '').trim().toLowerCase();
+    const targetUserNorm = (sshCfg?.user || 'root').trim().toLowerCase();
+    const targetPort = Number(sshCfg?.port) || 22;
+
+    const existing =
+      (server.sshHostRef ? existingHosts.find(h => h.id === server.sshHostRef) : undefined) ||
+      existingHosts.find(h => h.id === server.id) ||
+      (targetHostNorm
+        ? existingHosts.find(h => {
+            const hAddr = (h.host || h.address || '').trim().toLowerCase();
+            const hUser = (h.user || h.username || 'root').trim().toLowerCase();
+            const hPort = Number(h.port) || 22;
+            return hAddr === targetHostNorm && hUser === targetUserNorm && hPort === targetPort;
+          })
+        : undefined);
+
+    if (existing) {
+      if (typeof cs.ssh.setLastActiveHostId === 'function') {
+        cs.ssh.setLastActiveHostId(existing.id);
+      }
+      return existing;
+    }
+  }
+
   if (!sshCfg || !sshCfg.host) {
     if (server.sshHostRef) {
       return { id: server.sshHostRef, name: server.name || server.id, host: server.sshHostRef };
@@ -21,7 +48,7 @@ export function syncSSHHost(server: ServerNode): CoreHost | null {
   }
 
   const hostObj: CoreHost & { port: number; user: string; name: string; host: string; authType: SSHHost['authType'] } = {
-    id: server.id,
+    id: server.sshHostRef || server.id,
     name: server.name || server.id,
     host: sshCfg.host,
     port: sshCfg.port || 22,
@@ -31,7 +58,6 @@ export function syncSSHHost(server: ServerNode): CoreHost | null {
     createdAt: new Date().toISOString()
   };
 
-  const cs = getCS();
   if (cs?.ssh && typeof cs.ssh.save === 'function') {
     try {
       cs.ssh.save(hostObj);

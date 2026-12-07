@@ -542,6 +542,25 @@ var ConfigStudioServersPlugin = (() => {
       user: server.user || "root",
       identity: server.identity || ""
     } : null);
+    const cs = getCS();
+    if (cs?.ssh && typeof cs.ssh.list === "function") {
+      const existingHosts = cs.ssh.list() || [];
+      const targetHostNorm = (sshCfg?.host || "").trim().toLowerCase();
+      const targetUserNorm = (sshCfg?.user || "root").trim().toLowerCase();
+      const targetPort = Number(sshCfg?.port) || 22;
+      const existing = (server.sshHostRef ? existingHosts.find((h) => h.id === server.sshHostRef) : void 0) || existingHosts.find((h) => h.id === server.id) || (targetHostNorm ? existingHosts.find((h) => {
+        const hAddr = (h.host || h.address || "").trim().toLowerCase();
+        const hUser = (h.user || h.username || "root").trim().toLowerCase();
+        const hPort = Number(h.port) || 22;
+        return hAddr === targetHostNorm && hUser === targetUserNorm && hPort === targetPort;
+      }) : void 0);
+      if (existing) {
+        if (typeof cs.ssh.setLastActiveHostId === "function") {
+          cs.ssh.setLastActiveHostId(existing.id);
+        }
+        return existing;
+      }
+    }
     if (!sshCfg || !sshCfg.host) {
       if (server.sshHostRef) {
         return { id: server.sshHostRef, name: server.name || server.id, host: server.sshHostRef };
@@ -549,7 +568,7 @@ var ConfigStudioServersPlugin = (() => {
       return null;
     }
     const hostObj = {
-      id: server.id,
+      id: server.sshHostRef || server.id,
       name: server.name || server.id,
       host: sshCfg.host,
       port: sshCfg.port || 22,
@@ -558,7 +577,6 @@ var ConfigStudioServersPlugin = (() => {
       authType: sshCfg.identity ? "vault" : "private_key",
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    const cs = getCS();
     if (cs?.ssh && typeof cs.ssh.save === "function") {
       try {
         cs.ssh.save(hostObj);
