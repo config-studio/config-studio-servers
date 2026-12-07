@@ -52,22 +52,18 @@ export async function probeAgentEndpoint(
   headers: Record<string, string> = {},
   timeoutMs: number = 3500
 ): Promise<{ ok: boolean; status: number; data: any }> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { method: 'GET', headers, signal: ctrl.signal });
-    let data: any = null;
-    try {
-      data = await res.json();
-    } catch {
-      // ignore non-json
+  const authorization = headers.Authorization || headers.authorization || '';
+  const res = await apiFetch<{ ok: boolean; status: number; data: any; error?: string }>(
+    '/api/servers/probe-agent',
+    {
+      method: 'POST',
+      body: JSON.stringify({ url, authorization, timeoutMs })
     }
-    return { ok: res.ok, status: res.status, data };
-  } catch (err: any) {
-    throw new Error(err?.name === 'AbortError' ? `Превышен таймаут ответа (${timeoutMs / 1000}с)` : err?.message || 'Network error');
-  } finally {
-    clearTimeout(timer);
+  );
+  if (res.status === 0 && !res.ok && res.error) {
+    throw new Error(res.error);
   }
+  return { ok: Boolean(res.ok), status: Number(res.status || 0), data: res.data ?? null };
 }
 
 export async function saveCoreSshHost(host: Record<string, any>): Promise<void> {

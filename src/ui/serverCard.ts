@@ -51,7 +51,7 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
         <span class="cs-fleet-badge ${badgeType}">${badgeLabel}</span>
-        ${s.id !== 'localhost' ? `<button class="cs-fleet-edit-btn" title="Настроить">${ICONS.edit}</button>` : ''}
+        <button class="cs-fleet-edit-btn" title="Настроить">${ICONS.edit}</button>
       </div>
     </div>
     <div class="cs-fleet-card-meta">
@@ -60,15 +60,13 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
     </div>
   `;
 
-  if (s.id !== 'localhost') {
-    const editBtn = card.querySelector('.cs-fleet-edit-btn');
-    if (editBtn) {
-      editBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (onActionClose) onActionClose();
-        openEditModal(s);
-      });
-    }
+  const editBtn = card.querySelector('.cs-fleet-edit-btn');
+  if (editBtn) {
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (onActionClose) onActionClose();
+      openEditModal(s);
+    });
   }
 
   // Dynamic Action Buttons

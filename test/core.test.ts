@@ -6,6 +6,7 @@ import { buildAgentInstallCommand } from '../src/core/agentCommandBuilder';
 import { validateServerForm } from '../src/core/serverFormValidator';
 import { parseSseFrames } from '../src/core/batchInstallParser';
 import { coreHostToServerNode, mergeBatchInstallTargets } from '../src/core/batchTargets';
+import { probeAgentEndpoint } from '../src/api';
 
 describe('config-studio-servers core modules', () => {
   it('parses agent endpoint URLs and generates safe IDs', () => {
@@ -91,5 +92,38 @@ describe('config-studio-servers core modules', () => {
     assert.equal(node.connection?.ssh?.identity, 'key-1');
     assert.equal(node.connection?.agent?.enabled, false);
     assert.equal(node.connection?.agent?.port, 8085);
+  });
+
+  it('routes probeAgentEndpoint through backend POST /api/servers/probe-agent', async () => {
+    const origFetch = globalThis.fetch;
+    let capturedUrl = '';
+    let capturedInit: RequestInit | undefined;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedInit = init;
+      return new Response(JSON.stringify({ ok: true, status: 200, data: { accessLevel: 'read_write' } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }) as typeof fetch;
+
+    try {
+      const res = await probeAgentEndpoint(
+        'http://192.168.0.234:8085/api/status',
+        { Authorization: 'Bearer cs_key:123456' },
+        3500
+      );
+      assert.equal(capturedUrl, '/api/servers/probe-agent');
+      assert.equal(capturedInit?.method, 'POST');
+      const body = JSON.parse(String(capturedInit?.body));
+      assert.equal(body.url, 'http://192.168.0.234:8085/api/status');
+      assert.equal(body.authorization, 'Bearer cs_key:123456');
+      assert.equal(body.timeoutMs, 3500);
+      assert.equal(res.ok, true);
+      assert.equal(res.status, 200);
+      assert.equal(res.data?.accessLevel, 'read_write');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

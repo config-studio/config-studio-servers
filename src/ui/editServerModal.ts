@@ -70,6 +70,78 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
 
   const modal = modalCtrl.bodyEl;
   modal.style.cssText = 'padding:20px;display:flex;flex-direction:column;gap:14px;';
+
+  const isLocalhost = !isNew && srv.id === 'localhost';
+  if (isLocalhost) {
+    modal.innerHTML = `
+      <div id="cs-fleet-validation-error"></div>
+      <div class="cs-fleet-form-group">
+        <label class="cs-fleet-form-label">Имя узла</label>
+        <div id="srv-name-host"></div>
+      </div>
+      <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">Группа / Окружение</label>
+          <div id="srv-group-host"></div>
+        </div>
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">Теги (через запятую)</label>
+          <div id="srv-tags-host"></div>
+        </div>
+      </div>
+    `;
+    modalCtrl.footerEl.innerHTML = `
+      <div></div>
+      <div style="display:flex;gap:8px;">
+        <div id="cs-fleet-cancel-host"></div>
+        <div id="cs-fleet-save-host"></div>
+      </div>
+    `;
+    const localNameCtrl = cs.ui.renderInput(modal.querySelector('#srv-name-host') as HTMLElement, {
+      value: srv.name || 'Localhost (Этот ПК)',
+      placeholder: 'Localhost (Этот ПК)'
+    });
+    const localGroupCtrl = cs.ui.renderInput(modal.querySelector('#srv-group-host') as HTMLElement, {
+      value: srv.group || 'Local',
+      placeholder: 'Local'
+    });
+    const localTagsCtrl = cs.ui.renderInput(modal.querySelector('#srv-tags-host') as HTMLElement, {
+      value: (srv.tags || []).join(', '),
+      placeholder: 'local'
+    });
+    activeDropdownControllers.push(
+      localNameCtrl,
+      localGroupCtrl,
+      localTagsCtrl,
+      cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-cancel-host') as HTMLElement, {
+        label: 'Отмена',
+        variant: 'secondary',
+        size: 'sm',
+        onClick: () => modalCtrl.close()
+      }),
+      cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-fleet-save-host') as HTMLElement, {
+        label: 'Сохранить',
+        variant: 'primary',
+        size: 'sm',
+        onClick: async () => {
+          srv.id = 'localhost';
+          srv.name = localNameCtrl.getValue().trim() || 'Localhost (Этот ПК)';
+          srv.group = localGroupCtrl.getValue().trim() || 'Local';
+          srv.tags = localTagsCtrl.getValue().split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean);
+          try {
+            await saveServer(srv);
+            showToast(`Узел ${srv.name} сохранен`, 'success');
+            modalCtrl.close();
+            await fleet.loadAndSyncServers();
+          } catch (err: any) {
+            showToast(`Ошибка сохранения: ${err.message}`, 'error');
+          }
+        }
+      })
+    );
+    return;
+  }
+
   modal.innerHTML = `
       <div id="cs-fleet-validation-error"></div>
 
@@ -501,8 +573,43 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
         variant: 'secondary',
         size: 'xs',
         onClick: () => {
+          if (isNew) srv.id = idCtrl.getValue().trim();
+          srv.name = nameCtrl.getValue().trim();
+          const portNum = parseInt(agentPortCtrl.getValue(), 10) || 8085;
+          srv.connection = srv.connection || {};
+          srv.connection.agent = srv.connection.agent || {};
+          srv.connection.agent.port = portNum;
+
+          const isManual = manualContainer?.style.display === 'block';
+          if (isManual) {
+            const mHost = mHostCtrl.getValue().trim();
+            const mPort = parseInt(mPortCtrl.getValue(), 10) || 22;
+            const mUser = mUserCtrl.getValue().trim() || 'root';
+            if (mHost) {
+              srv.host = mHost;
+              srv.port = mPort;
+              srv.user = mUser;
+              srv.connection.ssh = { enabled: true, host: mHost, port: mPort, user: mUser, identity: manualSecretVal };
+            }
+          } else if (srv.sshHostRef) {
+            const selectedHost = coreHosts.find(h => h.id === srv.sshHostRef);
+            if (selectedHost) {
+              const hAddr = selectedHost.host || selectedHost.address || '';
+              const hPort = selectedHost.port || 22;
+              const hUser = selectedHost.user || selectedHost.username || 'root';
+              const hIdent = selectedHost.identityId || '';
+              srv.host = hAddr;
+              srv.port = hPort;
+              srv.user = hUser;
+              srv.identity = hIdent;
+              srv.connection.ssh = { enabled: true, host: hAddr, port: hPort, user: hUser, identity: hIdent };
+            }
+          }
+
           closeModal();
-          openManualAgentModal(srv);
+          void openManualAgentModal(srv).catch((err: any) => {
+            showToast(`Ошибка открытия ручной настройки: ${err?.message || err}`, 'error');
+          });
         }
       })
     );

@@ -673,21 +673,18 @@ var ConfigStudioServersPlugin = (() => {
     });
   }
   async function probeAgentEndpoint(url, headers = {}, timeoutMs = 3500) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, { method: "GET", headers, signal: ctrl.signal });
-      let data = null;
-      try {
-        data = await res.json();
-      } catch {
+    const authorization = headers.Authorization || headers.authorization || "";
+    const res = await apiFetch(
+      "/api/servers/probe-agent",
+      {
+        method: "POST",
+        body: JSON.stringify({ url, authorization, timeoutMs })
       }
-      return { ok: res.ok, status: res.status, data };
-    } catch (err) {
-      throw new Error(err?.name === "AbortError" ? `\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0442\u0430\u0439\u043C\u0430\u0443\u0442 \u043E\u0442\u0432\u0435\u0442\u0430 (${timeoutMs / 1e3}\u0441)` : err?.message || "Network error");
-    } finally {
-      clearTimeout(timer);
+    );
+    if (res.status === 0 && !res.ok && res.error) {
+      throw new Error(res.error);
     }
+    return { ok: Boolean(res.ok), status: Number(res.status || 0), data: res.data ?? null };
   }
   async function saveCoreSshHost(host) {
     await apiFetch("/api/hosts", {
@@ -2088,12 +2085,11 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       if (typeof cs?.setRemoteEndpoint === "function") {
         cs.setRemoteEndpoint(null);
       }
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("cs:switch-sidebar-tab", { detail: "sftp" }));
-        window.dispatchEvent(new CustomEvent("cs:open-sftp-host", { detail: hostObj || server.connection?.ssh }));
-      }
+      const payload = hostObj || server.connection?.ssh;
       if (typeof cs?.openSftp === "function") {
-        cs.openSftp(hostObj || server.connection?.ssh);
+        cs.openSftp(payload);
+      } else if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("cs:open-sftp-host", { detail: payload }));
       }
       showToast(`\u041E\u0442\u043A\u0440\u044B\u0442 SFTP \u043F\u0440\u043E\u0432\u043E\u0434\u043D\u0438\u043A: ${server.name}`, "info");
     }
@@ -2105,11 +2101,11 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       }
       const hostObj = syncSSHHost(server);
       const cs = getCS();
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("cs:open-ssh-terminal", { detail: hostObj || server.connection?.ssh }));
-      }
+      const payload = hostObj || server.connection?.ssh;
       if (typeof cs?.openTerminal === "function") {
-        cs.openTerminal(hostObj || server.connection?.ssh);
+        cs.openTerminal(payload);
+      } else if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("cs:open-ssh-terminal", { detail: payload }));
       }
       showToast(`\u0417\u0430\u043F\u0443\u0441\u043A SSH \u0448\u0435\u043B\u043B\u0430 \u043A ${server.name}...`, "info");
     }
@@ -2233,7 +2229,9 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       size: "xs",
       onClick: () => {
         closeModal();
-        openManualAgentModal(srv);
+        void openManualAgentModal(srv).catch((err) => {
+          showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u044F \u0440\u0443\u0447\u043D\u043E\u0439 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438: ${err?.message || err}`, "error");
+        });
       }
     });
     const cancelBtnCtrl = cs.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-install-cancel-host"), {
@@ -2358,6 +2356,76 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     });
     const modal = modalCtrl.bodyEl;
     modal.style.cssText = "padding:20px;display:flex;flex-direction:column;gap:14px;";
+    const isLocalhost = !isNew && srv.id === "localhost";
+    if (isLocalhost) {
+      modal.innerHTML = `
+      <div id="cs-fleet-validation-error"></div>
+      <div class="cs-fleet-form-group">
+        <label class="cs-fleet-form-label">\u0418\u043C\u044F \u0443\u0437\u043B\u0430</label>
+        <div id="srv-name-host"></div>
+      </div>
+      <div class="cs-fleet-form-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;">
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">\u0413\u0440\u0443\u043F\u043F\u0430 / \u041E\u043A\u0440\u0443\u0436\u0435\u043D\u0438\u0435</label>
+          <div id="srv-group-host"></div>
+        </div>
+        <div class="cs-fleet-form-group">
+          <label class="cs-fleet-form-label">\u0422\u0435\u0433\u0438 (\u0447\u0435\u0440\u0435\u0437 \u0437\u0430\u043F\u044F\u0442\u0443\u044E)</label>
+          <div id="srv-tags-host"></div>
+        </div>
+      </div>
+    `;
+      modalCtrl.footerEl.innerHTML = `
+      <div></div>
+      <div style="display:flex;gap:8px;">
+        <div id="cs-fleet-cancel-host"></div>
+        <div id="cs-fleet-save-host"></div>
+      </div>
+    `;
+      const localNameCtrl = cs.ui.renderInput(modal.querySelector("#srv-name-host"), {
+        value: srv.name || "Localhost (\u042D\u0442\u043E\u0442 \u041F\u041A)",
+        placeholder: "Localhost (\u042D\u0442\u043E\u0442 \u041F\u041A)"
+      });
+      const localGroupCtrl = cs.ui.renderInput(modal.querySelector("#srv-group-host"), {
+        value: srv.group || "Local",
+        placeholder: "Local"
+      });
+      const localTagsCtrl = cs.ui.renderInput(modal.querySelector("#srv-tags-host"), {
+        value: (srv.tags || []).join(", "),
+        placeholder: "local"
+      });
+      activeDropdownControllers.push(
+        localNameCtrl,
+        localGroupCtrl,
+        localTagsCtrl,
+        cs.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-fleet-cancel-host"), {
+          label: "\u041E\u0442\u043C\u0435\u043D\u0430",
+          variant: "secondary",
+          size: "sm",
+          onClick: () => modalCtrl.close()
+        }),
+        cs.ui.renderButton(modalCtrl.footerEl.querySelector("#cs-fleet-save-host"), {
+          label: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
+          variant: "primary",
+          size: "sm",
+          onClick: async () => {
+            srv.id = "localhost";
+            srv.name = localNameCtrl.getValue().trim() || "Localhost (\u042D\u0442\u043E\u0442 \u041F\u041A)";
+            srv.group = localGroupCtrl.getValue().trim() || "Local";
+            srv.tags = localTagsCtrl.getValue().split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
+            try {
+              await saveServer(srv);
+              showToast(`\u0423\u0437\u0435\u043B ${srv.name} \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D`, "success");
+              modalCtrl.close();
+              await fleet.loadAndSyncServers();
+            } catch (err) {
+              showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F: ${err.message}`, "error");
+            }
+          }
+        })
+      );
+      return;
+    }
     modal.innerHTML = `
       <div id="cs-fleet-validation-error"></div>
 
@@ -2769,8 +2837,41 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           variant: "secondary",
           size: "xs",
           onClick: () => {
+            if (isNew) srv.id = idCtrl.getValue().trim();
+            srv.name = nameCtrl.getValue().trim();
+            const portNum = parseInt(agentPortCtrl.getValue(), 10) || 8085;
+            srv.connection = srv.connection || {};
+            srv.connection.agent = srv.connection.agent || {};
+            srv.connection.agent.port = portNum;
+            const isManual = manualContainer?.style.display === "block";
+            if (isManual) {
+              const mHost = mHostCtrl.getValue().trim();
+              const mPort = parseInt(mPortCtrl.getValue(), 10) || 22;
+              const mUser = mUserCtrl.getValue().trim() || "root";
+              if (mHost) {
+                srv.host = mHost;
+                srv.port = mPort;
+                srv.user = mUser;
+                srv.connection.ssh = { enabled: true, host: mHost, port: mPort, user: mUser, identity: manualSecretVal };
+              }
+            } else if (srv.sshHostRef) {
+              const selectedHost = coreHosts.find((h) => h.id === srv.sshHostRef);
+              if (selectedHost) {
+                const hAddr = selectedHost.host || selectedHost.address || "";
+                const hPort = selectedHost.port || 22;
+                const hUser = selectedHost.user || selectedHost.username || "root";
+                const hIdent = selectedHost.identityId || "";
+                srv.host = hAddr;
+                srv.port = hPort;
+                srv.user = hUser;
+                srv.identity = hIdent;
+                srv.connection.ssh = { enabled: true, host: hAddr, port: hPort, user: hUser, identity: hIdent };
+              }
+            }
             closeModal();
-            openManualAgentModal(srv);
+            void openManualAgentModal(srv).catch((err) => {
+              showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u044F \u0440\u0443\u0447\u043D\u043E\u0439 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438: ${err?.message || err}`, "error");
+            });
           }
         })
       );
@@ -2984,7 +3085,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
         <span class="cs-fleet-badge ${badgeType}">${badgeLabel}</span>
-        ${s.id !== "localhost" ? `<button class="cs-fleet-edit-btn" title="\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C">${ICONS.edit}</button>` : ""}
+        <button class="cs-fleet-edit-btn" title="\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C">${ICONS.edit}</button>
       </div>
     </div>
     <div class="cs-fleet-card-meta">
@@ -2992,15 +3093,13 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       ${s.group ? `<div class="cs-fleet-card-group-pill">[${escapeHtml(s.group)}]</div>` : ""}
     </div>
   `;
-    if (s.id !== "localhost") {
-      const editBtn = card.querySelector(".cs-fleet-edit-btn");
-      if (editBtn) {
-        editBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (onActionClose) onActionClose();
-          openEditModal(s);
-        });
-      }
+    const editBtn = card.querySelector(".cs-fleet-edit-btn");
+    if (editBtn) {
+      editBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (onActionClose) onActionClose();
+        openEditModal(s);
+      });
     }
     const actionsRow = document.createElement("div");
     if (s.id === "localhost") {

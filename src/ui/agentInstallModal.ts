@@ -124,7 +124,9 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
     size: 'xs',
     onClick: () => {
       closeModal();
-      openManualAgentModal(srv);
+      void openManualAgentModal(srv).catch((err: any) => {
+        showToast(`Ошибка открытия ручной настройки: ${err?.message || err}`, 'error');
+      });
     }
   });
   const cancelBtnCtrl = cs.ui.renderButton(modalCtrl.footerEl.querySelector('#cs-install-cancel-host') as HTMLElement, {

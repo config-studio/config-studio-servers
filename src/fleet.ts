@@ -163,13 +163,11 @@ export class FleetController {
       cs.setRemoteEndpoint(null);
     }
 
-    if (typeof window !== 'undefined') {
-      // Switch sidebar tab to SFTP
-      window.dispatchEvent(new CustomEvent('cs:switch-sidebar-tab', { detail: 'sftp' }));
-      window.dispatchEvent(new CustomEvent('cs:open-sftp-host', { detail: hostObj || server.connection?.ssh }));
-    }
+    const payload = hostObj || server.connection?.ssh;
     if (typeof cs?.openSftp === 'function') {
-      cs.openSftp(hostObj || server.connection?.ssh);
+      cs.openSftp(payload);
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('cs:open-sftp-host', { detail: payload }));
     }
 
     showToast(`Открыт SFTP проводник: ${server.name}`, 'info');
@@ -185,11 +183,11 @@ export class FleetController {
     const hostObj = syncSSHHost(server);
 
     const cs = getCS();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('cs:open-ssh-terminal', { detail: hostObj || server.connection?.ssh }));
-    }
+    const payload = hostObj || server.connection?.ssh;
     if (typeof cs?.openTerminal === 'function') {
-      cs.openTerminal(hostObj || server.connection?.ssh);
+      cs.openTerminal(payload);
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('cs:open-ssh-terminal', { detail: payload }));
     }
 
     showToast(`Запуск SSH шелла к ${server.name}...`, 'info');
