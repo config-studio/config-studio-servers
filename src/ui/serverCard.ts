@@ -2,7 +2,7 @@ import { ServerNode } from '../types';
 import { store } from '../state';
 import { fleet } from '../fleet';
 import { ICONS } from '../constants';
-import { escapeHtml } from './domUtils';
+import { escapeHtml, extractHostname } from './domUtils';
 import { openEditModal } from './editServerModal';
 import { openInstallAgentDialog } from './agentInstallModal';
 
@@ -22,7 +22,14 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
 
   const hasAgent = Boolean(s.connection?.agent?.enabled);
   const hasSSH = Boolean(s.connection?.ssh?.enabled || s.connection?.ssh?.host || s.host || s.sshHostRef);
-  const hostInfo = s.id === 'localhost' ? '127.0.0.1 • Localhost' : (s.connection?.ssh?.host || s.connection?.agent?.url || s.host || s.id);
+  const hostInfo =
+    s.id === 'localhost'
+      ? '127.0.0.1 • Localhost'
+      : s.connection?.ssh?.host ||
+        s.connection?.agent?.host ||
+        extractHostname(s.connection?.agent?.url) ||
+        s.host ||
+        s.id;
 
   let badgeLabel = 'LOCAL';
   let badgeType = 'local';

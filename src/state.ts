@@ -123,9 +123,12 @@ export class FleetStore {
       if (this.searchQuery) {
         const nameMatch = (s.name || '').toLowerCase().includes(this.searchQuery);
         const idMatch = (s.id || '').toLowerCase().includes(this.searchQuery);
+        const groupMatch = (s.group || '').toLowerCase().includes(this.searchQuery);
         const hostMatch = (s.connection?.ssh?.host || s.host || '').toLowerCase().includes(this.searchQuery);
+        const agentHostMatch = (s.connection?.agent?.host || '').toLowerCase().includes(this.searchQuery);
+        const agentUrlMatch = (s.connection?.agent?.url || '').toLowerCase().includes(this.searchQuery);
         const tagMatch = (s.tags || []).some(t => t.toLowerCase().includes(this.searchQuery));
-        return nameMatch || idMatch || hostMatch || tagMatch;
+        return nameMatch || idMatch || groupMatch || hostMatch || agentHostMatch || agentUrlMatch || tagMatch;
       }
       return true;
     });

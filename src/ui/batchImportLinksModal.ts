@@ -559,6 +559,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           connection: {
             agent: {
               enabled: true,
+              host: item.host,
               url: `${item.tls ? 'https' : 'http'}://${item.host}:${item.port}`,
               port: item.port,
               roots: item.roots && item.roots.length > 0 ? item.roots : ['/'],

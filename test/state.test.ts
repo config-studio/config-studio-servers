@@ -92,4 +92,43 @@ describe('FleetStore State Management', () => {
       else (globalThis as any).ConfigStudio = prevCS;
     }
   });
+
+  it('should filter agent-only servers by connection.agent.host, agent.url, and group', () => {
+    store.setServers([
+      {
+        id: 'ubuntu-agent',
+        name: 'Ubuntu Agent',
+        group: 'cloud-eu',
+        tags: ['agent'],
+        connection: {
+          agent: {
+            enabled: true,
+            host: '192.168.0.234',
+            url: 'http://192.168.0.234:8085',
+            port: 8085
+          }
+        }
+      },
+      {
+        id: 'https-agent',
+        name: 'Remote HTTPS',
+        group: 'dmz',
+        connection: {
+          agent: {
+            enabled: true,
+            url: 'https://edge.example.net:8443'
+          }
+        }
+      }
+    ]);
+
+    store.setSearchQuery('0.234');
+    assert.deepEqual(store.filterServers().map(s => s.id), ['ubuntu-agent']);
+
+    store.setSearchQuery('edge.example.net');
+    assert.deepEqual(store.filterServers().map(s => s.id), ['https-agent']);
+
+    store.setSearchQuery('cloud-eu');
+    assert.deepEqual(store.filterServers().map(s => s.id), ['ubuntu-agent']);
+  });
 });

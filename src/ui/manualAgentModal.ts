@@ -612,6 +612,7 @@ export async function openManualAgentModal(
         targetNode.connection = targetNode.connection || {};
         targetNode.connection.agent = {
           enabled: true,
+          host,
           url: agentUrl,
           port,
           vaultSecret: vaultSecretId,

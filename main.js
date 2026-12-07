@@ -39,6 +39,7 @@ var ConfigStudioServersPlugin = (() => {
     deleteRemoteToken: () => deleteRemoteToken,
     deleteServer: () => deleteServer,
     escapeHtml: () => escapeHtml,
+    extractHostname: () => extractHostname,
     fetchCoreHosts: () => fetchCoreHosts,
     fetchLocalDirTree: () => fetchLocalDirTree,
     fetchRawYaml: () => fetchRawYaml,
@@ -229,9 +230,12 @@ var ConfigStudioServersPlugin = (() => {
         if (this.searchQuery) {
           const nameMatch = (s.name || "").toLowerCase().includes(this.searchQuery);
           const idMatch = (s.id || "").toLowerCase().includes(this.searchQuery);
+          const groupMatch = (s.group || "").toLowerCase().includes(this.searchQuery);
           const hostMatch = (s.connection?.ssh?.host || s.host || "").toLowerCase().includes(this.searchQuery);
+          const agentHostMatch = (s.connection?.agent?.host || "").toLowerCase().includes(this.searchQuery);
+          const agentUrlMatch = (s.connection?.agent?.url || "").toLowerCase().includes(this.searchQuery);
           const tagMatch = (s.tags || []).some((t) => t.toLowerCase().includes(this.searchQuery));
-          return nameMatch || idMatch || hostMatch || tagMatch;
+          return nameMatch || idMatch || groupMatch || hostMatch || agentHostMatch || agentUrlMatch || tagMatch;
         }
         return true;
       });
@@ -838,6 +842,18 @@ var ConfigStudioServersPlugin = (() => {
   }
 
   // src/ui/domUtils.ts
+  function extractHostname(raw) {
+    const val = (raw || "").trim();
+    if (!val) return "";
+    if (/^https?:\/\//i.test(val)) {
+      try {
+        return new URL(val).hostname || val;
+      } catch {
+        return val;
+      }
+    }
+    return val;
+  }
   function showToast(msg, type = "info") {
     try {
       const cs = getCS();
@@ -1356,6 +1372,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
             connection: {
               agent: {
                 enabled: true,
+                host: item.host,
                 url: `${item.tls ? "https" : "http"}://${item.host}:${item.port}`,
                 port: item.port,
                 roots: item.roots && item.roots.length > 0 ? item.roots : ["/"],
@@ -1951,6 +1968,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           targetNode.connection = targetNode.connection || {};
           targetNode.connection.agent = {
             enabled: true,
+            host,
             url: agentUrl,
             port,
             vaultSecret: vaultSecretId,
@@ -3076,7 +3094,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     const pingText = ping.ms !== null ? `${ping.ms} ms` : ping.status === "offline" ? "\u043E\u0444\u0444\u043B\u0430\u0439\u043D" : "\u2014";
     const hasAgent = Boolean(s.connection?.agent?.enabled);
     const hasSSH = Boolean(s.connection?.ssh?.enabled || s.connection?.ssh?.host || s.host || s.sshHostRef);
-    const hostInfo = s.id === "localhost" ? "127.0.0.1 \u2022 Localhost" : s.connection?.ssh?.host || s.connection?.agent?.url || s.host || s.id;
+    const hostInfo = s.id === "localhost" ? "127.0.0.1 \u2022 Localhost" : s.connection?.ssh?.host || s.connection?.agent?.host || extractHostname(s.connection?.agent?.url) || s.host || s.id;
     let badgeLabel = "LOCAL";
     let badgeType = "local";
     if (s.id !== "localhost") {

@@ -7,6 +7,7 @@ import { validateServerForm } from '../src/core/serverFormValidator';
 import { parseSseFrames } from '../src/core/batchInstallParser';
 import { coreHostToServerNode, mergeBatchInstallTargets } from '../src/core/batchTargets';
 import { probeAgentEndpoint } from '../src/api';
+import { extractHostname } from '../src/ui/domUtils';
 
 describe('config-studio-servers core modules', () => {
   it('parses agent endpoint URLs and generates safe IDs', () => {
@@ -125,5 +126,12 @@ describe('config-studio-servers core modules', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('extractHostname extracts clean hostname from URLs and keeps plain hosts intact', () => {
+    assert.equal(extractHostname('http://192.168.0.234:8085'), '192.168.0.234');
+    assert.equal(extractHostname('https://agent.local:8443/api'), 'agent.local');
+    assert.equal(extractHostname('10.0.0.5'), '10.0.0.5');
+    assert.equal(extractHostname(''), '');
   });
 });

@@ -12,6 +12,7 @@ export interface ServerConnectionSSH {
 
 export interface ServerConnectionAgent {
   enabled?: boolean;
+  host?: string;
   url?: string;
   port?: number;
   vaultSecret?: string;
