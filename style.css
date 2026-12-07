@@ -327,9 +327,10 @@ html:not(.dark) .cs-fleet-badge.local,
   font-weight: 600;
 }
 
-.cs-fleet-edit-btn {
+.cs-fleet-edit-btn,
+.cs-fleet-delete-btn {
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
   color: var(--cs-srv-text-muted);
   cursor: pointer;
   padding: 2px 4px;
@@ -345,6 +346,12 @@ html:not(.dark) .cs-fleet-badge.local,
   background-color: var(--cs-srv-bg-surface-hover);
 }
 
+.cs-fleet-delete-btn:hover {
+  color: #f87171;
+  background-color: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
 /* --- Card Action Buttons (3 Buttons for Hybrid) --- */
 .cs-fleet-card-actions {
   display: grid;
@@ -357,6 +364,11 @@ html:not(.dark) .cs-fleet-badge.local,
 
 .cs-fleet-card-actions.cols-2 {
   grid-template-columns: repeat(2, 1fr);
+}
+
+.cs-fleet-card-actions.cols-4,
+.cs-fleet-card-actions.cols-agent-only {
+  grid-template-columns: 1fr 28px;
 }
 
 .cs-fleet-card-actions.cols-4 {

@@ -14,7 +14,11 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
   const cs = getCS();
   if (!cs?.ui) return;
 
-  let useSudoChecked = true;
+  const hasSSH = Boolean(srv.connection?.ssh?.enabled || srv.connection?.ssh?.host || srv.host || srv.sshHostRef);
+  const isRestUpgrade = isUpgrade && !hasSSH;
+  const agentTargetLabel = srv.connection?.agent?.url || srv.connection?.agent?.host || srv.id;
+
+  let useSudoChecked = !isRestUpgrade;
   const controllers: Array<{ destroy?: () => void }> = [];
   let serviceTypeDropdown: DropdownController | null = null;
 
@@ -39,14 +43,21 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
   modal.innerHTML = `
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:14px;margin-bottom:14px;font-size:12px;color:var(--cs-srv-text-primary);">
         ${
-          isUpgrade
+          isRestUpgrade
             ? `
+          <div><b>Режим:</b> <span style="font-family:monospace;color:var(--cs-srv-accent);">Атомарное обновление через REST API (TOTP)</span></div>
+          <div style="margin-top:4px;color:var(--cs-srv-text-muted);">Config Studio загрузит актуальный бинарник прямо на агент <span style="font-family:monospace;color:var(--cs-srv-accent);">${escapeHtml(
+            agentTargetLabel
+          )}</span> через защищённый endpoint <code>/api/agent/upgrade</code>, проверит SHA-256 и выполнит перезапуск без SSH.</div>
+        `
+            : isUpgrade
+              ? `
           <div><b>Режим:</b> <span style="font-family:monospace;color:var(--cs-srv-accent);">Атомарное обновление бинарника (Upgrade)</span></div>
           <div style="margin-top:4px;color:var(--cs-srv-text-muted);">Config Studio подключится по SSH к <span style="font-family:monospace;color:var(--cs-srv-accent);">${escapeHtml(
             srv.connection?.ssh?.user || srv.user || 'root'
           )}@${escapeHtml(srv.connection?.ssh?.host || srv.host || '')}:${srv.connection?.ssh?.port || srv.port || 22}</span>, создаст резервную копию бинарника (.bak), установит новую версию, сохранит текущие ключи TOTP/Vault и перезапустит службу агента.</div>
         `
-            : `
+              : `
           <div><b>Целевой SSH сервер:</b> <span style="font-family:monospace;color:var(--cs-srv-accent);">${escapeHtml(
             srv.connection?.ssh?.user || srv.user || 'root'
           )}@${escapeHtml(srv.connection?.ssh?.host || srv.host || '')}:${srv.connection?.ssh?.port || srv.port || 22}</span></div>
@@ -55,7 +66,7 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
         }
       </div>
 
-      <div class="cs-fleet-form-grid" style="margin-bottom:12px;">
+      <div id="cs-install-form-grid" class="cs-fleet-form-grid" style="margin-bottom:12px;${isRestUpgrade ? 'display:none;' : ''}">
         <div class="cs-fleet-form-group">
           <label class="cs-fleet-form-label">Порт агента</label>
           <div id="cs-install-port-host"></div>
@@ -66,9 +77,9 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
         </div>
       </div>
 
-      <div id="cs-install-sudo-host" style="margin-bottom:10px;"></div>
+      <div id="cs-install-sudo-host" style="margin-bottom:10px;${isRestUpgrade ? 'display:none;' : ''}"></div>
 
-      <div style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);border:1px solid var(--cs-srv-border);border-radius:8px;padding:8px 12px;font-size:11.5px;">
+      <div id="cs-install-manual-row" style="margin-bottom:12px;${isRestUpgrade ? 'display:none;' : 'display:flex;'}align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);border:1px solid var(--cs-srv-border);border-radius:8px;padding:8px 12px;font-size:11.5px;">
         <span style="color:var(--cs-srv-text-muted);">Агент уже запущен или нет прямого SSH-доступа?</span>
         <div id="cs-install-manual-host"></div>
       </div>
@@ -161,7 +172,7 @@ export function openInstallAgentDialog(srv: ServerNode, isUpgrade: boolean = fal
       runBtnCtrl.setLoading(true);
       runBtnCtrl.setLabel(isUpgrade ? 'Обновление...' : 'Установка...');
       termEl.innerHTML = `<div style="color:#e2e8f0;">[1/6] Запуск процесса ${isUpgrade ? 'обновления' : 'развертывания'} на ${escapeHtml(
-        srv.connection?.ssh?.host || srv.host || ''
+        isRestUpgrade ? agentTargetLabel : (srv.connection?.ssh?.host || srv.host || '')
       )}...</div>`;
 
       try {

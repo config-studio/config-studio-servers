@@ -5,10 +5,11 @@ import { fleet } from '../fleet';
 import { ICONS } from '../constants';
 import { escapeHtml, showToast } from './domUtils';
 import { fetchCoreHosts, fetchVaultSecrets } from '../hostSync';
-import { saveServer, deleteServer, saveCoreSshHost } from '../api';
+import { saveServer, saveCoreSshHost } from '../api';
 import { validateServerConfig } from '../yaml';
 import { openInstallAgentDialog } from './agentInstallModal';
 import { openManualAgentModal } from './manualAgentModal';
+import { openDeleteServerModal } from './deleteServerModal';
 
 /**
  * Add / Edit Server Modal Dialog
@@ -776,26 +777,8 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
         label: 'Удалить',
         variant: 'danger',
         size: 'sm',
-        onClick: async () => {
-          const confirmed = await cs.ui.confirm({
-            title: 'Удаление узла',
-            message: `Вы действительно хотите удалить узел "${srv.name}" из servers.yaml?`,
-            confirmText: 'Удалить',
-            cancelText: 'Отмена',
-            variant: 'danger'
-          });
-          if (!confirmed) return;
-          try {
-            await deleteServer(srv.id);
-            showToast(`Узел ${srv.name} удален`, 'info');
-            if (store.getActiveServerId() === srv.id) {
-              fleet.selectServer({ id: 'localhost', name: 'Localhost' });
-            }
-            closeModal();
-            await fleet.loadAndSyncServers();
-          } catch (err: any) {
-            showToast(`Ошибка удаления: ${err.message}`, 'error');
-          }
+        onClick: () => {
+          openDeleteServerModal(srv, () => closeModal());
         }
       })
     );

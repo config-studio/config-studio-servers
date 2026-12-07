@@ -6,7 +6,7 @@ import { buildAgentInstallCommand } from '../src/core/agentCommandBuilder';
 import { validateServerForm } from '../src/core/serverFormValidator';
 import { parseSseFrames } from '../src/core/batchInstallParser';
 import { coreHostToServerNode, mergeBatchInstallTargets } from '../src/core/batchTargets';
-import { probeAgentEndpoint } from '../src/api';
+import { deleteServer, probeAgentEndpoint, uninstallAgent } from '../src/api';
 import { extractHostname } from '../src/ui/domUtils';
 
 describe('config-studio-servers core modules', () => {
@@ -133,5 +133,31 @@ describe('config-studio-servers core modules', () => {
     assert.equal(extractHostname('https://agent.local:8443/api'), 'agent.local');
     assert.equal(extractHostname('10.0.0.5'), '10.0.0.5');
     assert.equal(extractHostname(''), '');
+  });
+
+  it('deleteServer passes deleteSecret=false and uninstallAgent calls POST /api/servers/uninstall-agent/:id', async () => {
+    const origFetch = globalThis.fetch;
+    const calls: Array<{ url: string; method?: string; body?: string }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), method: init?.method, body: init?.body ? String(init.body) : undefined });
+      return new Response(JSON.stringify({ success: true, method: 'rest' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }) as typeof fetch;
+
+    try {
+      await deleteServer('node-1', { deleteSecret: false });
+      await uninstallAgent('node-1', { useSudo: false, removeConfig: true });
+
+      assert.equal(calls[0].url, '/api/servers/node-1?deleteSecret=false');
+      assert.equal(calls[0].method, 'DELETE');
+
+      assert.equal(calls[1].url, '/api/servers/uninstall-agent/node-1');
+      assert.equal(calls[1].method, 'POST');
+      assert.deepEqual(JSON.parse(calls[1].body || '{}'), { useSudo: false, removeConfig: true });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

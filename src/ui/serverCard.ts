@@ -5,6 +5,7 @@ import { ICONS } from '../constants';
 import { escapeHtml, extractHostname } from './domUtils';
 import { openEditModal } from './editServerModal';
 import { openInstallAgentDialog } from './agentInstallModal';
+import { openDeleteServerModal } from './deleteServerModal';
 
 /**
  * Server Card UI Component
@@ -59,6 +60,7 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
       <div style="display:flex;align-items:center;gap:6px;">
         <span class="cs-fleet-badge ${badgeType}">${badgeLabel}</span>
         <button class="cs-fleet-edit-btn" title="Настроить">${ICONS.edit}</button>
+        ${s.id !== 'localhost' ? `<button class="cs-fleet-delete-btn" title="Удалить узел">${ICONS.trash}</button>` : ''}
       </div>
     </div>
     <div class="cs-fleet-card-meta">
@@ -73,6 +75,15 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
       e.stopPropagation();
       if (onActionClose) onActionClose();
       openEditModal(s);
+    });
+  }
+
+  const delBtn = card.querySelector('.cs-fleet-delete-btn');
+  if (delBtn) {
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (onActionClose) onActionClose();
+      openDeleteServerModal(s);
     });
   }
 
@@ -165,10 +176,13 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
     });
   } else if (hasAgent && !hasSSH) {
     // Agent Only
-    actionsRow.className = 'cs-fleet-card-actions cols-1';
+    actionsRow.className = 'cs-fleet-card-actions cols-agent-only';
     actionsRow.innerHTML = `
       <button class="cs-fleet-btn-action cs-fleet-btn-agent" title="Файлы через агент">
         ${ICONS.agent} <span>Агент</span>
+      </button>
+      <button class="cs-fleet-btn-action cs-fleet-btn-upgrade" title="1-Click Обновить Remote Agent через REST API">
+        ⟳
       </button>
     `;
 
@@ -176,6 +190,12 @@ export function createServerCard(s: ServerNode, onActionClose?: (() => void) | n
       e.stopPropagation();
       fleet.selectServer(s, 'agent');
       if (onActionClose) onActionClose();
+    });
+
+    actionsRow.querySelector('.cs-fleet-btn-upgrade')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (onActionClose) onActionClose();
+      openInstallAgentDialog(s, true);
     });
   }
 

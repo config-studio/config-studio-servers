@@ -80,6 +80,7 @@ var ConfigStudioServersPlugin = (() => {
     showToast: () => showToast,
     store: () => store,
     syncSSHHost: () => syncSSHHost,
+    uninstallAgent: () => uninstallAgent,
     validateServerConfig: () => validateServerConfig,
     writeRemoteAgentFile: () => writeRemoteAgentFile
   });
@@ -675,9 +676,20 @@ var ConfigStudioServersPlugin = (() => {
       body: JSON.stringify(server)
     });
   }
-  async function deleteServer(serverId) {
-    return await apiFetch(`/api/servers/${encodeURIComponent(serverId)}`, {
+  async function deleteServer(serverId, opts) {
+    const params = new URLSearchParams();
+    if (opts?.deleteSecret === false) params.set("deleteSecret", "false");
+    if (opts?.deleteHost === true) params.set("deleteHost", "true");
+    const qs = params.toString();
+    const url = `/api/servers/${encodeURIComponent(serverId)}${qs ? `?${qs}` : ""}`;
+    return await apiFetch(url, {
       method: "DELETE"
+    });
+  }
+  async function uninstallAgent(serverId, payload) {
+    return await apiFetch(`/api/servers/uninstall-agent/${encodeURIComponent(serverId)}`, {
+      method: "POST",
+      body: JSON.stringify(payload)
     });
   }
   async function pingServer(serverId) {
@@ -2164,7 +2176,10 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
   function openInstallAgentDialog(srv, isUpgrade = false) {
     const cs = getCS();
     if (!cs?.ui) return;
-    let useSudoChecked = true;
+    const hasSSH = Boolean(srv.connection?.ssh?.enabled || srv.connection?.ssh?.host || srv.host || srv.sshHostRef);
+    const isRestUpgrade = isUpgrade && !hasSSH;
+    const agentTargetLabel = srv.connection?.agent?.url || srv.connection?.agent?.host || srv.id;
+    let useSudoChecked = !isRestUpgrade;
     const controllers = [];
     let serviceTypeDropdown = null;
     const modalCtrl = cs.ui.renderModal({
@@ -2187,7 +2202,12 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     modal.style.padding = "16px 20px";
     modal.innerHTML = `
       <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:14px;margin-bottom:14px;font-size:12px;color:var(--cs-srv-text-primary);">
-        ${isUpgrade ? `
+        ${isRestUpgrade ? `
+          <div><b>\u0420\u0435\u0436\u0438\u043C:</b> <span style="font-family:monospace;color:var(--cs-srv-accent);">\u0410\u0442\u043E\u043C\u0430\u0440\u043D\u043E\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 REST API (TOTP)</span></div>
+          <div style="margin-top:4px;color:var(--cs-srv-text-muted);">Config Studio \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442 \u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u044B\u0439 \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A \u043F\u0440\u044F\u043C\u043E \u043D\u0430 \u0430\u0433\u0435\u043D\u0442 <span style="font-family:monospace;color:var(--cs-srv-accent);">${escapeHtml(
+      agentTargetLabel
+    )}</span> \u0447\u0435\u0440\u0435\u0437 \u0437\u0430\u0449\u0438\u0449\u0451\u043D\u043D\u044B\u0439 endpoint <code>/api/agent/upgrade</code>, \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442 SHA-256 \u0438 \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A \u0431\u0435\u0437 SSH.</div>
+        ` : isUpgrade ? `
           <div><b>\u0420\u0435\u0436\u0438\u043C:</b> <span style="font-family:monospace;color:var(--cs-srv-accent);">\u0410\u0442\u043E\u043C\u0430\u0440\u043D\u043E\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0430 (Upgrade)</span></div>
           <div style="margin-top:4px;color:var(--cs-srv-text-muted);">Config Studio \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0441\u044F \u043F\u043E SSH \u043A <span style="font-family:monospace;color:var(--cs-srv-accent);">${escapeHtml(
       srv.connection?.ssh?.user || srv.user || "root"
@@ -2200,7 +2220,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         `}
       </div>
 
-      <div class="cs-fleet-form-grid" style="margin-bottom:12px;">
+      <div id="cs-install-form-grid" class="cs-fleet-form-grid" style="margin-bottom:12px;${isRestUpgrade ? "display:none;" : ""}">
         <div class="cs-fleet-form-group">
           <label class="cs-fleet-form-label">\u041F\u043E\u0440\u0442 \u0430\u0433\u0435\u043D\u0442\u0430</label>
           <div id="cs-install-port-host"></div>
@@ -2211,9 +2231,9 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         </div>
       </div>
 
-      <div id="cs-install-sudo-host" style="margin-bottom:10px;"></div>
+      <div id="cs-install-sudo-host" style="margin-bottom:10px;${isRestUpgrade ? "display:none;" : ""}"></div>
 
-      <div style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);border:1px solid var(--cs-srv-border);border-radius:8px;padding:8px 12px;font-size:11.5px;">
+      <div id="cs-install-manual-row" style="margin-bottom:12px;${isRestUpgrade ? "display:none;" : "display:flex;"}align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);border:1px solid var(--cs-srv-border);border-radius:8px;padding:8px 12px;font-size:11.5px;">
         <span style="color:var(--cs-srv-text-muted);">\u0410\u0433\u0435\u043D\u0442 \u0443\u0436\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D \u0438\u043B\u0438 \u043D\u0435\u0442 \u043F\u0440\u044F\u043C\u043E\u0433\u043E SSH-\u0434\u043E\u0441\u0442\u0443\u043F\u0430?</span>
         <div id="cs-install-manual-host"></div>
       </div>
@@ -2298,7 +2318,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         runBtnCtrl.setLoading(true);
         runBtnCtrl.setLabel(isUpgrade ? "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435..." : "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430...");
         termEl.innerHTML = `<div style="color:#e2e8f0;">[1/6] \u0417\u0430\u043F\u0443\u0441\u043A \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u0430 ${isUpgrade ? "\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F" : "\u0440\u0430\u0437\u0432\u0435\u0440\u0442\u044B\u0432\u0430\u043D\u0438\u044F"} \u043D\u0430 ${escapeHtml(
-          srv.connection?.ssh?.host || srv.host || ""
+          isRestUpgrade ? agentTargetLabel : srv.connection?.ssh?.host || srv.host || ""
         )}...</div>`;
         try {
           const res = await installAgent(srv.id, {
@@ -2340,6 +2360,230 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       }
     });
     controllers.push(manualBtnCtrl, cancelBtnCtrl, termScrollCtrl, runBtnCtrl);
+  }
+
+  // src/ui/deleteServerModal.ts
+  function openDeleteServerModal(srv, onDeleted) {
+    const cs = getCS();
+    if (!cs?.ui || !srv || srv.id === "localhost") return;
+    const hasAgent = Boolean(srv.connection?.agent?.enabled);
+    const hasSecret = Boolean(
+      hasAgent || srv.connection?.agent?.vaultSecret || srv.connection?.agent?.secretRef
+    );
+    const hasSSH = Boolean(
+      srv.connection?.ssh?.enabled || srv.connection?.ssh?.host || srv.host || srv.sshHostRef
+    );
+    let uninstallAgentChecked = false;
+    let removeConfigChecked = false;
+    let useSudoChecked = true;
+    let deleteSecretChecked = true;
+    let forceDeleteOnError = false;
+    const controllers = [];
+    let errorCallout = null;
+    const modalCtrl = cs.ui.renderModal({
+      title: `\u0423\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0443\u0437\u043B\u0430: ${srv.name || srv.id}`,
+      size: "md",
+      height: "auto",
+      showFooter: true,
+      footerJustify: "end",
+      onClose: () => {
+        errorCallout?.destroy?.();
+        errorCallout = null;
+        while (controllers.length > 0) {
+          try {
+            controllers.pop()?.destroy?.();
+          } catch (_) {
+          }
+        }
+      }
+    });
+    const modal = modalCtrl.bodyEl;
+    modal.style.cssText = "padding:18px 20px;display:flex;flex-direction:column;gap:14px;";
+    const methodHint = hasSSH ? "\u043F\u043E SSH" : "\u0447\u0435\u0440\u0435\u0437 REST API \u0430\u0433\u0435\u043D\u0442\u0430";
+    modal.innerHTML = `
+    <div style="font-size:12.5px;line-height:1.5;color:var(--cs-srv-text-primary);">
+      \u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0443\u0437\u0435\u043B <b>${escapeHtml(srv.name || srv.id)}</b> (<span style="font-family:monospace;">${escapeHtml(srv.id)}</span>) \u0438\u0437 \u0438\u043D\u0432\u0435\u043D\u0442\u0430\u0440\u044F \u0444\u043B\u043E\u0442\u0430 (<code>servers.yaml</code>)?
+      <div style="margin-top:4px;font-size:11.5px;color:var(--cs-srv-text-muted);">
+        \u0411\u0430\u0437\u043E\u0432\u044B\u0439 SSH-\u0445\u043E\u0441\u0442 \u0432 \u0445\u0440\u0430\u043D\u0438\u043B\u0438\u0449\u0435 \u044F\u0434\u0440\u0430 (<code>/api/hosts</code>) \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0441\u044F.
+      </div>
+    </div>
+
+    ${hasAgent ? `
+      <div style="background:var(--cs-srv-bg-subtle);border:1px solid var(--cs-srv-border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <div id="cs-del-uninstall-host"></div>
+        <div id="cs-del-uninstall-sub" style="display:none;padding-left:22px;flex-direction:column;gap:8px;border-left:2px solid var(--cs-srv-border);margin-left:6px;">
+          <div id="cs-del-remove-cfg-host"></div>
+          ${hasSSH ? `<div id="cs-del-sudo-host"></div>` : ""}
+        </div>
+      </div>
+    ` : ""}
+
+    ${hasSecret ? `<div id="cs-del-secret-host"></div>` : ""}
+
+    <div id="cs-del-error-callout"></div>
+    <div id="cs-del-manual-cmd-box" style="display:none;background:rgba(0,0,0,0.25);border:1px solid var(--cs-srv-border);border-radius:8px;padding:10px;font-size:11px;">
+      <div style="color:var(--cs-srv-text-muted);margin-bottom:4px;">\u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u0435 \u0432\u0440\u0443\u0447\u043D\u0443\u044E \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0435:</div>
+      <code id="cs-del-manual-cmd" style="display:block;font-family:monospace;color:var(--cs-srv-accent);word-break:break-all;user-select:all;"></code>
+    </div>
+  `;
+    modalCtrl.footerEl.innerHTML = `
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <div id="cs-del-cancel-host"></div>
+      <div id="cs-del-force-host" style="display:none;"></div>
+      <div id="cs-del-confirm-host"></div>
+    </div>
+  `;
+    if (hasAgent) {
+      const subBox = modal.querySelector("#cs-del-uninstall-sub");
+      controllers.push(
+        cs.ui.renderCheckbox(modal.querySelector("#cs-del-uninstall-host"), {
+          checked: uninstallAgentChecked,
+          label: `\u0423\u0434\u0430\u043B\u0438\u0442\u044C Remote Agent \u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 (${methodHint})`,
+          size: "sm",
+          onChange: (val) => {
+            uninstallAgentChecked = val;
+            if (subBox) subBox.style.display = val ? "flex" : "none";
+          }
+        }),
+        cs.ui.renderCheckbox(modal.querySelector("#cs-del-remove-cfg-host"), {
+          checked: removeConfigChecked,
+          label: "\u0422\u0430\u043A\u0436\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0444\u0430\u0439\u043B \u043A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u0438 (/etc/config-studio/agent.yaml)",
+          size: "sm",
+          onChange: (val) => {
+            removeConfigChecked = val;
+          }
+        })
+      );
+      if (hasSSH) {
+        const sudoHost = modal.querySelector("#cs-del-sudo-host");
+        if (sudoHost) {
+          controllers.push(
+            cs.ui.renderCheckbox(sudoHost, {
+              checked: useSudoChecked,
+              label: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C sudo",
+              size: "sm",
+              onChange: (val) => {
+                useSudoChecked = val;
+              }
+            })
+          );
+        }
+      }
+    }
+    if (hasSecret) {
+      const secHost = modal.querySelector("#cs-del-secret-host");
+      if (secHost) {
+        controllers.push(
+          cs.ui.renderCheckbox(secHost, {
+            checked: deleteSecretChecked,
+            label: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0441\u0435\u043A\u0440\u0435\u0442 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u0438 \u0438\u0437 Core Vault",
+            size: "sm",
+            onChange: (val) => {
+              deleteSecretChecked = val;
+            }
+          })
+        );
+      }
+    }
+    const cancelBtnCtrl = cs.ui.renderButton(
+      modalCtrl.footerEl.querySelector("#cs-del-cancel-host"),
+      {
+        label: "\u041E\u0442\u043C\u0435\u043D\u0430",
+        variant: "secondary",
+        size: "sm",
+        onClick: () => modalCtrl.close()
+      }
+    );
+    const forceHost = modalCtrl.footerEl.querySelector("#cs-del-force-host");
+    const forceBtnCtrl = cs.ui.renderButton(forceHost, {
+      label: "\u0412\u0441\u0451 \u0440\u0430\u0432\u043D\u043E \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0438\u0437 \u0444\u043B\u043E\u0442\u0430",
+      variant: "danger",
+      size: "sm",
+      onClick: async () => {
+        forceDeleteOnError = true;
+        await performFleetDelete();
+      }
+    });
+    const confirmBtnCtrl = cs.ui.renderButton(
+      modalCtrl.footerEl.querySelector("#cs-del-confirm-host"),
+      {
+        label: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+        variant: "danger",
+        size: "sm",
+        onClick: () => void handleDeleteClick()
+      }
+    );
+    controllers.push(cancelBtnCtrl, forceBtnCtrl, confirmBtnCtrl);
+    async function performFleetDelete() {
+      confirmBtnCtrl.setDisabled(true);
+      confirmBtnCtrl.setLoading(true);
+      forceBtnCtrl.setDisabled(true);
+      try {
+        await deleteServer(srv.id, { deleteSecret: deleteSecretChecked });
+        showToast(`\u0423\u0437\u0435\u043B ${srv.name || srv.id} \u0443\u0434\u0430\u043B\u0451\u043D`, "info");
+        if (store.getActiveServerId() === srv.id) {
+          fleet.selectServer({ id: "localhost", name: "Localhost" });
+        }
+        modalCtrl.close();
+        await fleet.loadAndSyncServers();
+        onDeleted?.();
+      } catch (err) {
+        const msg = err?.message || String(err);
+        showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u044F: ${msg}`, "error");
+        confirmBtnCtrl.setDisabled(false);
+        confirmBtnCtrl.setLoading(false);
+        if (forceDeleteOnError) forceBtnCtrl.setDisabled(false);
+      }
+    }
+    async function handleDeleteClick() {
+      confirmBtnCtrl.setDisabled(true);
+      confirmBtnCtrl.setLoading(true);
+      errorCallout?.destroy?.();
+      errorCallout = null;
+      const manualBox = modal.querySelector("#cs-del-manual-cmd-box");
+      if (manualBox) manualBox.style.display = "none";
+      if (hasAgent && uninstallAgentChecked) {
+        try {
+          const res = await uninstallAgent(srv.id, {
+            useSudo: useSudoChecked,
+            removeConfig: removeConfigChecked
+          });
+          if (!res.success) {
+            const calloutHost = modal.querySelector("#cs-del-error-callout");
+            if (calloutHost) {
+              errorCallout = cs.ui.renderCallout(calloutHost, {
+                variant: "error",
+                message: res.error || "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C Remote Agent \u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430"
+              }) || null;
+            }
+            if (res.manualCmd && manualBox) {
+              const cmdEl = modal.querySelector("#cs-del-manual-cmd");
+              if (cmdEl) cmdEl.textContent = res.manualCmd;
+              manualBox.style.display = "block";
+            }
+            forceHost.style.display = "block";
+            confirmBtnCtrl.setLoading(false);
+            confirmBtnCtrl.setDisabled(false);
+            return;
+          }
+          showToast(`Remote Agent \u0443\u0434\u0430\u043B\u0451\u043D \u0441 ${srv.name || srv.id}`, "success");
+        } catch (err) {
+          const msg = err?.message || String(err);
+          const calloutHost = modal.querySelector("#cs-del-error-callout");
+          if (calloutHost) {
+            errorCallout = cs.ui.renderCallout(calloutHost, {
+              variant: "error",
+              message: `\u041E\u0448\u0438\u0431\u043A\u0430 \u0434\u0435\u0438\u043D\u0441\u0442\u0430\u043B\u043B\u044F\u0446\u0438\u0438 \u0430\u0433\u0435\u043D\u0442\u0430: ${msg}`
+            }) || null;
+          }
+          forceHost.style.display = "block";
+          confirmBtnCtrl.setLoading(false);
+          confirmBtnCtrl.setDisabled(false);
+          return;
+        }
+      }
+      await performFleetDelete();
+    }
   }
 
   // src/ui/editServerModal.ts
@@ -3058,26 +3302,8 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           label: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
           variant: "danger",
           size: "sm",
-          onClick: async () => {
-            const confirmed = await cs.ui.confirm({
-              title: "\u0423\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u0443\u0437\u043B\u0430",
-              message: `\u0412\u044B \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u0445\u043E\u0442\u0438\u0442\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0443\u0437\u0435\u043B "${srv.name}" \u0438\u0437 servers.yaml?`,
-              confirmText: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
-              cancelText: "\u041E\u0442\u043C\u0435\u043D\u0430",
-              variant: "danger"
-            });
-            if (!confirmed) return;
-            try {
-              await deleteServer(srv.id);
-              showToast(`\u0423\u0437\u0435\u043B ${srv.name} \u0443\u0434\u0430\u043B\u0435\u043D`, "info");
-              if (store.getActiveServerId() === srv.id) {
-                fleet.selectServer({ id: "localhost", name: "Localhost" });
-              }
-              closeModal();
-              await fleet.loadAndSyncServers();
-            } catch (err) {
-              showToast(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u044F: ${err.message}`, "error");
-            }
+          onClick: () => {
+            openDeleteServerModal(srv, () => closeModal());
           }
         })
       );
@@ -3122,6 +3348,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       <div style="display:flex;align-items:center;gap:6px;">
         <span class="cs-fleet-badge ${badgeType}">${badgeLabel}</span>
         <button class="cs-fleet-edit-btn" title="\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C">${ICONS.edit}</button>
+        ${s.id !== "localhost" ? `<button class="cs-fleet-delete-btn" title="\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0443\u0437\u0435\u043B">${ICONS.trash}</button>` : ""}
       </div>
     </div>
     <div class="cs-fleet-card-meta">
@@ -3135,6 +3362,14 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         e.stopPropagation();
         if (onActionClose) onActionClose();
         openEditModal(s);
+      });
+    }
+    const delBtn = card.querySelector(".cs-fleet-delete-btn");
+    if (delBtn) {
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (onActionClose) onActionClose();
+        openDeleteServerModal(s);
       });
     }
     const actionsRow = document.createElement("div");
@@ -3215,16 +3450,24 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         openInstallAgentDialog(s);
       });
     } else if (hasAgent && !hasSSH) {
-      actionsRow.className = "cs-fleet-card-actions cols-1";
+      actionsRow.className = "cs-fleet-card-actions cols-agent-only";
       actionsRow.innerHTML = `
       <button class="cs-fleet-btn-action cs-fleet-btn-agent" title="\u0424\u0430\u0439\u043B\u044B \u0447\u0435\u0440\u0435\u0437 \u0430\u0433\u0435\u043D\u0442">
         ${ICONS.agent} <span>\u0410\u0433\u0435\u043D\u0442</span>
+      </button>
+      <button class="cs-fleet-btn-action cs-fleet-btn-upgrade" title="1-Click \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C Remote Agent \u0447\u0435\u0440\u0435\u0437 REST API">
+        \u27F3
       </button>
     `;
       actionsRow.querySelector(".cs-fleet-btn-agent")?.addEventListener("click", (e) => {
         e.stopPropagation();
         fleet.selectServer(s, "agent");
         if (onActionClose) onActionClose();
+      });
+      actionsRow.querySelector(".cs-fleet-btn-upgrade")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (onActionClose) onActionClose();
+        openInstallAgentDialog(s, true);
       });
     }
     card.appendChild(actionsRow);

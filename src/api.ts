@@ -24,9 +24,34 @@ export async function saveServer(server: ServerNode): Promise<any> {
   });
 }
 
-export async function deleteServer(serverId: string): Promise<any> {
-  return await apiFetch(`/api/servers/${encodeURIComponent(serverId)}`, {
+export async function deleteServer(
+  serverId: string,
+  opts?: { deleteSecret?: boolean; deleteHost?: boolean }
+): Promise<any> {
+  const params = new URLSearchParams();
+  if (opts?.deleteSecret === false) params.set('deleteSecret', 'false');
+  if (opts?.deleteHost === true) params.set('deleteHost', 'true');
+  const qs = params.toString();
+  const url = `/api/servers/${encodeURIComponent(serverId)}${qs ? `?${qs}` : ''}`;
+  return await apiFetch(url, {
     method: 'DELETE'
+  });
+}
+
+export async function uninstallAgent(
+  serverId: string,
+  payload: { useSudo: boolean; removeConfig: boolean }
+): Promise<{
+  success: boolean;
+  method?: string;
+  logs?: string[];
+  unsupported?: boolean;
+  manualCmd?: string;
+  error?: string;
+}> {
+  return await apiFetch(`/api/servers/uninstall-agent/${encodeURIComponent(serverId)}`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
   });
 }
 
