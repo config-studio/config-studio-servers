@@ -147,8 +147,12 @@ export function registerHeaderSwitcher(): void {
           store.setActiveTagFilter('all');
         }
 
-        const tabsHost = document.createElement('div');
-        filterBar.appendChild(tabsHost);
+        const showTagTabs = servers.length > 1 && distinctTags.length > 0;
+        let tabsHost: HTMLDivElement | null = null;
+        if (showTagTabs) {
+          tabsHost = document.createElement('div');
+          filterBar.appendChild(tabsHost);
+        }
         dropdown.appendChild(filterBar);
 
         // 3. Servers List Container (Core ScrollArea)
@@ -183,7 +187,7 @@ export function registerHeaderSwitcher(): void {
           });
         }
 
-        if (cs?.ui?.renderPillTabs) {
+        if (showTagTabs && tabsHost && cs?.ui?.renderPillTabs) {
           const tabItems = [
             { id: 'all', label: 'Все', badge: servers.length },
             ...distinctTags.map(tag => ({
@@ -250,7 +254,7 @@ export function registerHeaderSwitcher(): void {
                 size: 'xs',
                 onClick: () => {
                   closeDropdown();
-                  openBatchInstallModal();
+                  void openBatchInstallModal();
                 }
               })
             );

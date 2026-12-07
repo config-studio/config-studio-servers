@@ -1,7 +1,7 @@
 {
   "id": "servers",
   "name": "Servers & Fleet Manager",
-  "version": "1.6.12",
+  "version": "1.6.13",
   "description": "Централизованное управление серверами, servers.yaml, нативный SSH/SFTP, массовая параллельная установка агентов и отправка файлов",
   "author": "Config Studio Team",
   "icon": "server",

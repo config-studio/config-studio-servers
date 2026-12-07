@@ -48,6 +48,9 @@ export class FleetStore {
         tags: ['local']
       });
     }
+    if (this.activeTagFilter !== 'all' && !this.getDistinctTags().includes(this.activeTagFilter)) {
+      this.activeTagFilter = 'all';
+    }
     this.notify();
   }
 

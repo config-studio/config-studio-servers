@@ -53,4 +53,14 @@ describe('FleetStore State Management', () => {
     assert.ok(synced);
     assert.equal(synced.id, 'my-core-host');
   });
+
+  it('should reset stale activeTagFilter to all when tag disappears in setServers', () => {
+    store.setActiveTagFilter('prod');
+    assert.equal(store.getActiveTagFilter(), 'prod');
+
+    store.setServers([
+      { id: 'db-stage', name: 'DB Stage', group: 'stage', tags: ['db', 'staging'] }
+    ]);
+    assert.equal(store.getActiveTagFilter(), 'all');
+  });
 });

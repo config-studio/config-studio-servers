@@ -5,6 +5,7 @@ import { parseAgentEndpointUrl, slugifyServerId } from '../src/core/importLinkPa
 import { buildAgentInstallCommand } from '../src/core/agentCommandBuilder';
 import { validateServerForm } from '../src/core/serverFormValidator';
 import { parseSseFrames } from '../src/core/batchInstallParser';
+import { coreHostToServerNode, mergeBatchInstallTargets } from '../src/core/batchTargets';
 
 describe('config-studio-servers core modules', () => {
   it('parses agent endpoint URLs and generates safe IDs', () => {
@@ -52,5 +53,43 @@ describe('config-studio-servers core modules', () => {
     } finally {
       cleanup();
     }
+  });
+
+  it('merges inventory servers and core SSH hosts with deduplication', () => {
+    const targets = mergeBatchInstallTargets(
+      [
+        { id: 'localhost', name: 'Localhost', tags: ['local'] },
+        {
+          id: 'web-1',
+          name: 'Web 1',
+          sshHostRef: 'core-web-1',
+          connection: { ssh: { host: '10.0.0.10', port: 22, user: 'ubuntu' }, agent: { enabled: true } }
+        }
+      ],
+      [
+        { id: 'core-web-1', name: 'Core Web 1', host: '10.0.0.10' },
+        { id: 'dup-by-ip', name: 'Dup IP', address: '10.0.0.10' },
+        { id: 'no-host', name: 'Empty Host' },
+        { id: 'db-1', name: 'DB One', address: '10.0.0.20', port: 2222, username: 'postgres', identityId: 'key-1', group: 'db', tags: ['pg'] }
+      ]
+    );
+
+    assert.equal(targets.length, 2);
+    assert.equal(targets[0].id, 'web-1');
+    assert.equal(targets[0].isCoreHostOnly, false);
+    assert.equal(targets[0].hasAgent, true);
+
+    assert.equal(targets[1].id, 'db-1');
+    assert.equal(targets[1].isCoreHostOnly, true);
+    assert.equal(targets[1].host, '10.0.0.20');
+    assert.equal(targets[1].port, 2222);
+    assert.equal(targets[1].user, 'postgres');
+
+    const node = coreHostToServerNode(targets[1], 8085);
+    assert.equal(node.sshHostRef, 'db-1');
+    assert.equal(node.connection?.ssh?.host, '10.0.0.20');
+    assert.equal(node.connection?.ssh?.identity, 'key-1');
+    assert.equal(node.connection?.agent?.enabled, false);
+    assert.equal(node.connection?.agent?.port, 8085);
   });
 });

@@ -5,21 +5,30 @@ import { fleet } from '../fleet';
 import { ICONS } from '../constants';
 import { escapeHtml, showToast } from './domUtils';
 import { openBatchImportLinksModal } from './batchImportLinksModal';
-import { openBatchInstallStream } from '../api';
+import { openBatchInstallStream, saveServer } from '../api';
+import { fetchCoreHosts } from '../hostSync';
+import {
+  BatchInstallTarget,
+  coreHostToServerNode,
+  mergeBatchInstallTargets
+} from '../core/batchTargets';
 
 /**
  * Fleet Batch Provisioning Modal
  * Manages parallel remote agent deployment over SSE streaming.
  */
 
-export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
+export async function openBatchInstallModal(initialSelectedIds: string[] = []): Promise<void> {
   const cs = getCS();
   if (!cs?.ui) return;
 
-  const servers = store.getServers();
-  const nonLocalServers = servers.filter(s => s.id !== 'localhost');
-  if (nonLocalServers.length === 0) {
-    showToast('В инвентаре нет удаленных серверов (только localhost)', 'warning');
+  const [servers, coreHosts] = await Promise.all([
+    Promise.resolve(store.getServers()),
+    fetchCoreHosts().catch(() => [])
+  ]);
+  const targets = mergeBatchInstallTargets(servers, coreHosts);
+  if (targets.length === 0) {
+    showToast('В инвентаре и базе SSH нет удаленных серверов', 'warning');
     return;
   }
 
@@ -47,17 +56,21 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   const modal = modalCtrl.bodyEl;
   modal.style.cssText = 'padding:16px 20px;display:flex;flex-direction:column;gap:14px;';
 
+  const targetMap = new Map<string, BatchInstallTarget>(targets.map(t => [t.id, t]));
   const selectedMap = new Set<string>();
   if (initialSelectedIds && initialSelectedIds.length > 0) {
-    initialSelectedIds.forEach(id => selectedMap.add(id));
+    initialSelectedIds.forEach(rawId => {
+      const matched = targets.find(t => t.id === rawId || t.coreHost?.id === rawId);
+      if (matched) selectedMap.add(matched.id);
+    });
   } else {
-    nonLocalServers.forEach(s => {
-      if (!s.connection?.agent?.enabled) {
-        selectedMap.add(s.id);
+    targets.forEach(t => {
+      if (!t.hasAgent) {
+        selectedMap.add(t.id);
       }
     });
     if (selectedMap.size === 0) {
-      nonLocalServers.forEach(s => selectedMap.add(s.id));
+      targets.forEach(t => selectedMap.add(t.id));
     }
   }
 
@@ -102,7 +115,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       <!-- Target Servers Header & Filters -->
       <div id="cs-batch-target-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">
-          Целевые серверы: <span id="cs-batch-selected-count" style="color:var(--cs-srv-accent);font-weight:700;">${selectedMap.size}</span> из ${nonLocalServers.length}
+          Целевые серверы: <span id="cs-batch-selected-count" style="color:var(--cs-srv-accent);font-weight:700;">${selectedMap.size}</span> из ${targets.length}
         </span>
         <div style="display:flex;gap:6px;">
           <div id="cs-batch-btn-no-agent-host"></div>
@@ -249,32 +262,33 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
   function renderTargetList() {
     targetListEl.innerHTML = '';
     rowCheckMap.clear();
-    nonLocalServers.forEach(s => {
-      const hasAgent = Boolean(s.connection?.agent?.enabled);
-      const hostInfo = s.connection?.ssh?.host
-        ? `${s.connection.ssh.user || 'root'}@${s.connection.ssh.host}:${s.connection.ssh.port || 22}`
-        : s.id;
-      const isSel = selectedMap.has(s.id);
+    targets.forEach(t => {
+      const hostInfo = t.host
+        ? `${t.user || 'root'}@${t.host}:${t.port || 22}`
+        : t.id;
+      const isSel = selectedMap.has(t.id);
 
       const row = document.createElement('div');
       row.className = `cs-batch-host-item ${isSel ? 'selected' : ''}`;
-      row.setAttribute('data-id', s.id);
+      row.setAttribute('data-id', t.id);
       row.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <div class="cs-batch-host-chk-host"></div>
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">${escapeHtml(s.name || s.id)}</span>
-              <span style="font-size:10px;font-family:monospace;color:var(--cs-srv-text-muted);">${escapeHtml(s.id)}</span>
+              <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">${escapeHtml(t.name || t.id)}</span>
+              <span style="font-size:10px;font-family:monospace;color:var(--cs-srv-text-muted);">${escapeHtml(t.id)}</span>
             </div>
             <div style="font-size:11px;font-family:monospace;color:var(--cs-srv-text-muted);margin-top:1px;">${escapeHtml(hostInfo)}</div>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;shrink:0;">
           ${
-            hasAgent
+            t.hasAgent
               ? '<span class="cs-batch-status-pill cs-batch-status-success">✓ Агент активен</span>'
-              : '<span class="cs-batch-status-pill cs-batch-status-pending">Только SSH</span>'
+              : t.isCoreHostOnly
+                ? '<span class="cs-batch-status-pill cs-batch-status-pending">SSH ядра</span>'
+                : '<span class="cs-batch-status-pill cs-batch-status-pending">Только SSH</span>'
           }
         </div>
       `;
@@ -284,22 +298,22 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
         checked: isSel,
         onChange: (checked: boolean) => {
           if (isRunning) {
-            chkCtrl.setChecked(selectedMap.has(s.id));
+            chkCtrl.setChecked(selectedMap.has(t.id));
             return;
           }
-          if (checked) selectedMap.add(s.id);
-          else selectedMap.delete(s.id);
+          if (checked) selectedMap.add(t.id);
+          else selectedMap.delete(t.id);
           updateSelectionView();
         }
       });
-      rowCheckMap.set(s.id, chkCtrl);
+      rowCheckMap.set(t.id, chkCtrl);
       uiControllers.push(chkCtrl);
 
       row.addEventListener('click', e => {
         if (isRunning) return;
         if ((e.target as HTMLElement).closest('.cs-batch-host-chk-host')) return;
-        if (selectedMap.has(s.id)) selectedMap.delete(s.id);
-        else selectedMap.add(s.id);
+        if (selectedMap.has(t.id)) selectedMap.delete(t.id);
+        else selectedMap.add(t.id);
         updateSelectionView();
       });
 
@@ -318,18 +332,18 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       onClick: () => {
         if (isRunning) return;
         selectedMap.clear();
-        nonLocalServers.filter(s => !s.connection?.agent?.enabled).forEach(s => selectedMap.add(s.id));
+        targets.filter(t => !t.hasAgent).forEach(t => selectedMap.add(t.id));
         updateSelectionView();
       }
     }),
     cs.ui.renderButton(modal.querySelector('#cs-batch-btn-all-host') as HTMLElement, {
-      label: `Все (${nonLocalServers.length})`,
+      label: `Все (${targets.length})`,
       variant: 'secondary',
       size: 'xs',
       onClick: () => {
         if (isRunning) return;
         selectedMap.clear();
-        nonLocalServers.forEach(s => selectedMap.add(s.id));
+        targets.forEach(t => selectedMap.add(t.id));
         updateSelectionView();
       }
     }),
@@ -451,19 +465,55 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
     if (targetHostEl) targetHostEl.style.display = 'none';
     progressSection.style.display = 'flex';
 
-    const targetIds = Array.from(selectedMap);
+    const selectedIds = Array.from(selectedMap);
     const customPort = parseInt(portCtrl.getValue(), 10) || 8085;
     const concurrency = Math.max(1, Math.min(10, parseInt(concurrencyCtrl.getValue(), 10) || 4));
     const useSudo = useSudoChecked;
     const skipHealthy = skipHealthyChecked;
     const serviceType = String(serviceTypeDropdown?.getValue?.() || 'auto');
 
-    targetIds.forEach(id => {
-      const srv = servers.find(s => s.id === id);
+    const validTargetIds: string[] = [];
+    let registeredAny = false;
+
+    for (const id of selectedIds) {
+      const target = targetMap.get(id);
+      if (target?.isCoreHostOnly) {
+        try {
+          await saveServer(coreHostToServerNode(target, customPort));
+          target.isCoreHostOnly = false;
+          registeredAny = true;
+          validTargetIds.push(id);
+        } catch (err: any) {
+          const msg = err?.message || String(err);
+          const errStatus: BatchInstallEvent = {
+            serverId: id,
+            name: target.name || id,
+            host: target.host || id,
+            status: 'error',
+            step: 'Ошибка сохранения в servers.yaml',
+            error: msg,
+            logs: [`[Ошибка] Не удалось сохранить узел в servers.yaml: ${msg}`]
+          };
+          hostStatusMap.set(id, errStatus);
+          renderExecutionRow(errStatus);
+        }
+      } else {
+        validTargetIds.push(id);
+      }
+    }
+
+    if (registeredAny) {
+      await fleet.loadAndSyncServers();
+    }
+
+    const latestServers = store.getServers();
+    validTargetIds.forEach(id => {
+      const srv = latestServers.find(s => s.id === id);
+      const t = targetMap.get(id);
       const initStatus: BatchInstallEvent = {
         serverId: id,
-        name: srv ? srv.name : id,
-        host: srv?.connection?.ssh?.host || srv?.host || id,
+        name: srv?.name || t?.name || id,
+        host: srv?.connection?.ssh?.host || srv?.host || t?.host || id,
         status: 'pending',
         step: 'В очереди',
         logs: []
@@ -472,7 +522,7 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
       renderExecutionRow(initStatus);
     });
 
-    const totalCount = targetIds.length;
+    const totalCount = selectedIds.length;
     let completedCount = 0;
 
     function updateOverallProgress() {
@@ -504,9 +554,19 @@ export function openBatchInstallModal(initialSelectedIds: string[] = []): void {
 
     updateOverallProgress();
 
+    if (validTargetIds.length === 0) {
+      isRunning = false;
+      finishedDone = true;
+      runBtnCtrl.setLoading(false);
+      runBtnCtrl.setDisabled(false);
+      runBtnCtrl.setLabel('Готово (Закрыть)');
+      statusHint.textContent = 'Не удалось подготовить ни одного узла для установки';
+      return;
+    }
+
     // Connect via SSE GET
     const params = new URLSearchParams();
-    params.set('ids', targetIds.join(','));
+    params.set('ids', validTargetIds.join(','));
     params.set('port', String(customPort));
     params.set('concurrency', String(concurrency));
     params.set('useSudo', useSudo ? 'true' : 'false');

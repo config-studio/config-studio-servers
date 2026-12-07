@@ -244,6 +244,17 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
       value: (srv.tags || []).join(', '),
       placeholder: 'linux, web'
     });
+    const canaryHost = extraCtrl.contentEl.querySelector('#srv-rollout-canary-host') as HTMLElement | null;
+    if (canaryHost) {
+      activeDropdownControllers.push(
+        cs.ui.renderCheckbox(canaryHost, {
+          checked: canaryCheckedState,
+          label: 'Канареечный узел (Canary: первым получает конфиги)',
+          size: 'sm',
+          onChange: (val: boolean) => { canaryCheckedState = val; }
+        })
+      );
+    }
     activeDropdownControllers.push(groupCtrl, tagsCtrl);
   }
 
@@ -263,12 +274,6 @@ export async function openEditModal(server: ServerNode | null): Promise<void> {
         const det = modal.querySelector('#srv-agent-details') as HTMLElement | null;
         if (det) det.style.display = checked ? 'flex' : 'none';
       }
-    }),
-    cs.ui.renderCheckbox(modal.querySelector('#srv-rollout-canary-host') as HTMLElement, {
-      checked: canaryCheckedState,
-      label: 'Канареечный узел (Canary: первым получает конфиги)',
-      size: 'sm',
-      onChange: (val: boolean) => { canaryCheckedState = val; }
     })
   );
 

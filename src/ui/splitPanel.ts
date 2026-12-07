@@ -74,7 +74,7 @@ export function registerSidebarPanel(): void {
             title: 'Массовая установка агента по SSH',
             variant: 'secondary',
             size: 'xs',
-            onClick: () => openBatchInstallModal()
+            onClick: () => { void openBatchInstallModal(); }
           })
         );
       }

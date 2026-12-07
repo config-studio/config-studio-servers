@@ -82,7 +82,7 @@ export function initServersPlugin(): void {
           return await apiFetch(`/api/servers/ping/${encodeURIComponent(id)}`, { method: 'POST' });
         },
         openBatchInstall: (ids?: string[]) => {
-          openBatchInstallModal(ids);
+          void openBatchInstallModal(ids);
         },
         openManualAgent: (server?: ServerNode) => {
           fleet.openManualAgentModal(server);

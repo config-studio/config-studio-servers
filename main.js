@@ -168,6 +168,9 @@ var ConfigStudioServersPlugin = (() => {
           tags: ["local"]
         });
       }
+      if (this.activeTagFilter !== "all" && !this.getDistinctTags().includes(this.activeTagFilter)) {
+        this.activeTagFilter = "all";
+      }
       this.notify();
     }
     getActiveServerId() {
@@ -2526,6 +2529,19 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         value: (srv.tags || []).join(", "),
         placeholder: "linux, web"
       });
+      const canaryHost = extraCtrl.contentEl.querySelector("#srv-rollout-canary-host");
+      if (canaryHost) {
+        activeDropdownControllers.push(
+          cs.ui.renderCheckbox(canaryHost, {
+            checked: canaryCheckedState,
+            label: "\u041A\u0430\u043D\u0430\u0440\u0435\u0435\u0447\u043D\u044B\u0439 \u0443\u0437\u0435\u043B (Canary: \u043F\u0435\u0440\u0432\u044B\u043C \u043F\u043E\u043B\u0443\u0447\u0430\u0435\u0442 \u043A\u043E\u043D\u0444\u0438\u0433\u0438)",
+            size: "sm",
+            onChange: (val) => {
+              canaryCheckedState = val;
+            }
+          })
+        );
+      }
       activeDropdownControllers.push(groupCtrl, tagsCtrl);
     }
     activeDropdownControllers.push(
@@ -2545,14 +2561,6 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           agentEnabledChecked = checked;
           const det = modal.querySelector("#srv-agent-details");
           if (det) det.style.display = checked ? "flex" : "none";
-        }
-      }),
-      cs.ui.renderCheckbox(modal.querySelector("#srv-rollout-canary-host"), {
-        checked: canaryCheckedState,
-        label: "\u041A\u0430\u043D\u0430\u0440\u0435\u0435\u0447\u043D\u044B\u0439 \u0443\u0437\u0435\u043B (Canary: \u043F\u0435\u0440\u0432\u044B\u043C \u043F\u043E\u043B\u0443\u0447\u0430\u0435\u0442 \u043A\u043E\u043D\u0444\u0438\u0433\u0438)",
-        size: "sm",
-        onChange: (val) => {
-          canaryCheckedState = val;
         }
       })
     );
@@ -3092,14 +3100,111 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     return card;
   }
 
+  // src/core/importLinkParser.ts
+  function slugifyServerId(nameOrHost) {
+    return nameOrHost.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  }
+
+  // src/core/batchTargets.ts
+  function makeUniqueTargetId(baseRaw, knownIds) {
+    const base = slugifyServerId(baseRaw) || "server";
+    let candidate = base === "localhost" ? "server" : base;
+    let suffix = 2;
+    while (candidate === "localhost" || knownIds.has(candidate)) {
+      candidate = `${base}-${suffix}`;
+      suffix++;
+    }
+    return candidate;
+  }
+  function mergeBatchInstallTargets(servers, coreHosts) {
+    const knownIds = /* @__PURE__ */ new Set(["localhost"]);
+    const knownHosts = /* @__PURE__ */ new Set();
+    const targets = [];
+    for (const s of servers) {
+      if (s.id) knownIds.add(s.id);
+      if (s.sshHostRef) knownIds.add(s.sshHostRef);
+      const addr = (s.connection?.ssh?.host || s.host || "").trim().toLowerCase();
+      if (addr) knownHosts.add(addr);
+      if (s.id === "localhost") continue;
+      targets.push({
+        id: s.id,
+        name: s.name || s.id,
+        host: (s.connection?.ssh?.host || s.host || "").trim(),
+        port: s.connection?.ssh?.port || s.port || 22,
+        user: s.connection?.ssh?.user || s.user || "root",
+        identity: s.connection?.ssh?.identity || s.identity || "",
+        hasAgent: Boolean(s.connection?.agent?.enabled),
+        isCoreHostOnly: false,
+        server: s
+      });
+    }
+    for (const h of coreHosts) {
+      const hAddr = (h.host || h.address || "").trim();
+      if (!hAddr) continue;
+      const normalizedAddr = hAddr.toLowerCase();
+      if (h.id && knownIds.has(h.id) || knownHosts.has(normalizedAddr)) {
+        continue;
+      }
+      const uniqueId = makeUniqueTargetId(h.id || h.name || hAddr, knownIds);
+      knownIds.add(uniqueId);
+      if (h.id) knownIds.add(h.id);
+      knownHosts.add(normalizedAddr);
+      targets.push({
+        id: uniqueId,
+        name: h.name || h.id || hAddr,
+        host: hAddr,
+        port: h.port || 22,
+        user: h.user || h.username || "root",
+        identity: h.identityId || "",
+        hasAgent: false,
+        isCoreHostOnly: true,
+        coreHost: h
+      });
+    }
+    return targets;
+  }
+  function coreHostToServerNode(target, agentPort) {
+    const h = target.coreHost;
+    const port = target.port || 22;
+    const user = target.user || "root";
+    const identity = target.identity || "";
+    return {
+      id: target.id,
+      name: target.name || target.id,
+      sshHostRef: h?.id || target.id,
+      group: h?.group || "default",
+      tags: Array.isArray(h?.tags) ? [...h.tags] : [],
+      host: target.host,
+      port,
+      user,
+      identity,
+      connection: {
+        ssh: {
+          enabled: true,
+          host: target.host,
+          port,
+          user,
+          identity
+        },
+        agent: {
+          enabled: false,
+          port: agentPort
+        }
+      }
+    };
+  }
+
   // src/ui/batchInstallModal.ts
-  function openBatchInstallModal(initialSelectedIds = []) {
+  async function openBatchInstallModal(initialSelectedIds = []) {
     const cs = getCS();
     if (!cs?.ui) return;
-    const servers = store.getServers();
-    const nonLocalServers = servers.filter((s) => s.id !== "localhost");
-    if (nonLocalServers.length === 0) {
-      showToast("\u0412 \u0438\u043D\u0432\u0435\u043D\u0442\u0430\u0440\u0435 \u043D\u0435\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u043D\u044B\u0445 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u0432 (\u0442\u043E\u043B\u044C\u043A\u043E localhost)", "warning");
+    const [servers, coreHosts] = await Promise.all([
+      Promise.resolve(store.getServers()),
+      fetchCoreHosts().catch(() => [])
+    ]);
+    const targets = mergeBatchInstallTargets(servers, coreHosts);
+    if (targets.length === 0) {
+      showToast("\u0412 \u0438\u043D\u0432\u0435\u043D\u0442\u0430\u0440\u0435 \u0438 \u0431\u0430\u0437\u0435 SSH \u043D\u0435\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u043D\u044B\u0445 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u0432", "warning");
       return;
     }
     let useSudoChecked = true;
@@ -3128,17 +3233,21 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     });
     const modal = modalCtrl.bodyEl;
     modal.style.cssText = "padding:16px 20px;display:flex;flex-direction:column;gap:14px;";
+    const targetMap = new Map(targets.map((t) => [t.id, t]));
     const selectedMap = /* @__PURE__ */ new Set();
     if (initialSelectedIds && initialSelectedIds.length > 0) {
-      initialSelectedIds.forEach((id) => selectedMap.add(id));
+      initialSelectedIds.forEach((rawId) => {
+        const matched = targets.find((t) => t.id === rawId || t.coreHost?.id === rawId);
+        if (matched) selectedMap.add(matched.id);
+      });
     } else {
-      nonLocalServers.forEach((s) => {
-        if (!s.connection?.agent?.enabled) {
-          selectedMap.add(s.id);
+      targets.forEach((t) => {
+        if (!t.hasAgent) {
+          selectedMap.add(t.id);
         }
       });
       if (selectedMap.size === 0) {
-        nonLocalServers.forEach((s) => selectedMap.add(s.id));
+        targets.forEach((t) => selectedMap.add(t.id));
       }
     }
     let isRunning = false;
@@ -3181,7 +3290,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       <!-- Target Servers Header & Filters -->
       <div id="cs-batch-target-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">
-          \u0426\u0435\u043B\u0435\u0432\u044B\u0435 \u0441\u0435\u0440\u0432\u0435\u0440\u044B: <span id="cs-batch-selected-count" style="color:var(--cs-srv-accent);font-weight:700;">${selectedMap.size}</span> \u0438\u0437 ${nonLocalServers.length}
+          \u0426\u0435\u043B\u0435\u0432\u044B\u0435 \u0441\u0435\u0440\u0432\u0435\u0440\u044B: <span id="cs-batch-selected-count" style="color:var(--cs-srv-accent);font-weight:700;">${selectedMap.size}</span> \u0438\u0437 ${targets.length}
         </span>
         <div style="display:flex;gap:6px;">
           <div id="cs-batch-btn-no-agent-host"></div>
@@ -3318,26 +3427,25 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
     function renderTargetList() {
       targetListEl.innerHTML = "";
       rowCheckMap.clear();
-      nonLocalServers.forEach((s) => {
-        const hasAgent = Boolean(s.connection?.agent?.enabled);
-        const hostInfo = s.connection?.ssh?.host ? `${s.connection.ssh.user || "root"}@${s.connection.ssh.host}:${s.connection.ssh.port || 22}` : s.id;
-        const isSel = selectedMap.has(s.id);
+      targets.forEach((t) => {
+        const hostInfo = t.host ? `${t.user || "root"}@${t.host}:${t.port || 22}` : t.id;
+        const isSel = selectedMap.has(t.id);
         const row = document.createElement("div");
         row.className = `cs-batch-host-item ${isSel ? "selected" : ""}`;
-        row.setAttribute("data-id", s.id);
+        row.setAttribute("data-id", t.id);
         row.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
           <div class="cs-batch-host-chk-host"></div>
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">${escapeHtml(s.name || s.id)}</span>
-              <span style="font-size:10px;font-family:monospace;color:var(--cs-srv-text-muted);">${escapeHtml(s.id)}</span>
+              <span style="font-weight:600;font-size:12px;color:var(--cs-srv-text-primary);">${escapeHtml(t.name || t.id)}</span>
+              <span style="font-size:10px;font-family:monospace;color:var(--cs-srv-text-muted);">${escapeHtml(t.id)}</span>
             </div>
             <div style="font-size:11px;font-family:monospace;color:var(--cs-srv-text-muted);margin-top:1px;">${escapeHtml(hostInfo)}</div>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;shrink:0;">
-          ${hasAgent ? '<span class="cs-batch-status-pill cs-batch-status-success">\u2713 \u0410\u0433\u0435\u043D\u0442 \u0430\u043A\u0442\u0438\u0432\u0435\u043D</span>' : '<span class="cs-batch-status-pill cs-batch-status-pending">\u0422\u043E\u043B\u044C\u043A\u043E SSH</span>'}
+          ${t.hasAgent ? '<span class="cs-batch-status-pill cs-batch-status-success">\u2713 \u0410\u0433\u0435\u043D\u0442 \u0430\u043A\u0442\u0438\u0432\u0435\u043D</span>' : t.isCoreHostOnly ? '<span class="cs-batch-status-pill cs-batch-status-pending">SSH \u044F\u0434\u0440\u0430</span>' : '<span class="cs-batch-status-pill cs-batch-status-pending">\u0422\u043E\u043B\u044C\u043A\u043E SSH</span>'}
         </div>
       `;
         const chkCtrl = cs.ui.renderCheckbox(row.querySelector(".cs-batch-host-chk-host"), {
@@ -3345,21 +3453,21 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           checked: isSel,
           onChange: (checked) => {
             if (isRunning) {
-              chkCtrl.setChecked(selectedMap.has(s.id));
+              chkCtrl.setChecked(selectedMap.has(t.id));
               return;
             }
-            if (checked) selectedMap.add(s.id);
-            else selectedMap.delete(s.id);
+            if (checked) selectedMap.add(t.id);
+            else selectedMap.delete(t.id);
             updateSelectionView();
           }
         });
-        rowCheckMap.set(s.id, chkCtrl);
+        rowCheckMap.set(t.id, chkCtrl);
         uiControllers.push(chkCtrl);
         row.addEventListener("click", (e) => {
           if (isRunning) return;
           if (e.target.closest(".cs-batch-host-chk-host")) return;
-          if (selectedMap.has(s.id)) selectedMap.delete(s.id);
-          else selectedMap.add(s.id);
+          if (selectedMap.has(t.id)) selectedMap.delete(t.id);
+          else selectedMap.add(t.id);
           updateSelectionView();
         });
         targetListEl.appendChild(row);
@@ -3374,18 +3482,18 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         onClick: () => {
           if (isRunning) return;
           selectedMap.clear();
-          nonLocalServers.filter((s) => !s.connection?.agent?.enabled).forEach((s) => selectedMap.add(s.id));
+          targets.filter((t) => !t.hasAgent).forEach((t) => selectedMap.add(t.id));
           updateSelectionView();
         }
       }),
       cs.ui.renderButton(modal.querySelector("#cs-batch-btn-all-host"), {
-        label: `\u0412\u0441\u0435 (${nonLocalServers.length})`,
+        label: `\u0412\u0441\u0435 (${targets.length})`,
         variant: "secondary",
         size: "xs",
         onClick: () => {
           if (isRunning) return;
           selectedMap.clear();
-          nonLocalServers.forEach((s) => selectedMap.add(s.id));
+          targets.forEach((t) => selectedMap.add(t.id));
           updateSelectionView();
         }
       }),
@@ -3487,18 +3595,51 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
       const targetHostEl = modal.querySelector("#cs-batch-target-list-host");
       if (targetHostEl) targetHostEl.style.display = "none";
       progressSection.style.display = "flex";
-      const targetIds = Array.from(selectedMap);
+      const selectedIds = Array.from(selectedMap);
       const customPort = parseInt(portCtrl.getValue(), 10) || 8085;
       const concurrency = Math.max(1, Math.min(10, parseInt(concurrencyCtrl.getValue(), 10) || 4));
       const useSudo = useSudoChecked;
       const skipHealthy = skipHealthyChecked;
       const serviceType = String(serviceTypeDropdown?.getValue?.() || "auto");
-      targetIds.forEach((id) => {
-        const srv = servers.find((s) => s.id === id);
+      const validTargetIds = [];
+      let registeredAny = false;
+      for (const id of selectedIds) {
+        const target = targetMap.get(id);
+        if (target?.isCoreHostOnly) {
+          try {
+            await saveServer(coreHostToServerNode(target, customPort));
+            target.isCoreHostOnly = false;
+            registeredAny = true;
+            validTargetIds.push(id);
+          } catch (err) {
+            const msg = err?.message || String(err);
+            const errStatus = {
+              serverId: id,
+              name: target.name || id,
+              host: target.host || id,
+              status: "error",
+              step: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u0432 servers.yaml",
+              error: msg,
+              logs: [`[\u041E\u0448\u0438\u0431\u043A\u0430] \u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0443\u0437\u0435\u043B \u0432 servers.yaml: ${msg}`]
+            };
+            hostStatusMap.set(id, errStatus);
+            renderExecutionRow(errStatus);
+          }
+        } else {
+          validTargetIds.push(id);
+        }
+      }
+      if (registeredAny) {
+        await fleet.loadAndSyncServers();
+      }
+      const latestServers = store.getServers();
+      validTargetIds.forEach((id) => {
+        const srv = latestServers.find((s) => s.id === id);
+        const t = targetMap.get(id);
         const initStatus = {
           serverId: id,
-          name: srv ? srv.name : id,
-          host: srv?.connection?.ssh?.host || srv?.host || id,
+          name: srv?.name || t?.name || id,
+          host: srv?.connection?.ssh?.host || srv?.host || t?.host || id,
           status: "pending",
           step: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
           logs: []
@@ -3506,7 +3647,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         hostStatusMap.set(id, initStatus);
         renderExecutionRow(initStatus);
       });
-      const totalCount = targetIds.length;
+      const totalCount = selectedIds.length;
       let completedCount = 0;
       function updateOverallProgress() {
         completedCount = 0;
@@ -3533,8 +3674,17 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
         });
       }
       updateOverallProgress();
+      if (validTargetIds.length === 0) {
+        isRunning = false;
+        finishedDone = true;
+        runBtnCtrl.setLoading(false);
+        runBtnCtrl.setDisabled(false);
+        runBtnCtrl.setLabel("\u0413\u043E\u0442\u043E\u0432\u043E (\u0417\u0430\u043A\u0440\u044B\u0442\u044C)");
+        statusHint.textContent = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u043D\u0438 \u043E\u0434\u043D\u043E\u0433\u043E \u0443\u0437\u043B\u0430 \u0434\u043B\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0438";
+        return;
+      }
       const params = new URLSearchParams();
-      params.set("ids", targetIds.join(","));
+      params.set("ids", validTargetIds.join(","));
       params.set("port", String(customPort));
       params.set("concurrency", String(concurrency));
       params.set("useSudo", useSudo ? "true" : "false");
@@ -3852,8 +4002,12 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
           if (store.getActiveTagFilter() !== "all" && !distinctTags.includes(store.getActiveTagFilter())) {
             store.setActiveTagFilter("all");
           }
-          const tabsHost = document.createElement("div");
-          filterBar.appendChild(tabsHost);
+          const showTagTabs = servers.length > 1 && distinctTags.length > 0;
+          let tabsHost = null;
+          if (showTagTabs) {
+            tabsHost = document.createElement("div");
+            filterBar.appendChild(tabsHost);
+          }
           dropdown.appendChild(filterBar);
           const listWrap = document.createElement("div");
           dropdown.appendChild(listWrap);
@@ -3881,7 +4035,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
               listContainer.appendChild(card);
             });
           }
-          if (cs?.ui?.renderPillTabs) {
+          if (showTagTabs && tabsHost && cs?.ui?.renderPillTabs) {
             const tabItems = [
               { id: "all", label: "\u0412\u0441\u0435", badge: servers.length },
               ...distinctTags.map((tag) => ({
@@ -3943,7 +4097,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
                   size: "xs",
                   onClick: () => {
                     closeDropdown();
-                    openBatchInstallModal();
+                    void openBatchInstallModal();
                   }
                 })
               );
@@ -4063,7 +4217,9 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
               title: "\u041C\u0430\u0441\u0441\u043E\u0432\u0430\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0430\u0433\u0435\u043D\u0442\u0430 \u043F\u043E SSH",
               variant: "secondary",
               size: "xs",
-              onClick: () => openBatchInstallModal()
+              onClick: () => {
+                void openBatchInstallModal();
+              }
             })
           );
         }
@@ -4645,7 +4801,7 @@ cs-agent://cs_key_88843d5586e39415ec34721cfc1b31b8:ORSXG5CTMVRXEZLV@192.168.1.10
             return await apiFetch(`/api/servers/ping/${encodeURIComponent(id)}`, { method: "POST" });
           },
           openBatchInstall: (ids) => {
-            openBatchInstallModal(ids);
+            void openBatchInstallModal(ids);
           },
           openManualAgent: (server) => {
             fleet.openManualAgentModal(server);
